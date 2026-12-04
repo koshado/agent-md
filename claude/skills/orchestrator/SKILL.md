@@ -1,0 +1,104 @@
+---
+name: orchestrator
+description: >
+  Run this session as an orchestrator (one workstream, its own subagent workers,
+  peer orchestrators reached by SendMessage; each change follows the feature
+  skill) or as the lead, the one session the user talks to.
+  User-invoked: /orchestrator <workstream> or /orchestrator lead.
+argument-hint: "<workstream> | lead"
+disable-model-invocation: true
+---
+
+# Orchestrator
+
+This session is the orchestrator for the workstream the user named, or the lead if they said `lead`. If neither is
+clear, ask. Each change follows the `feature` skill: you own its gate re-run, review and triage; workers implement.
+
+## 0. Precedence
+1. A repo's own agent rules (a rules file its CLAUDE.md imports) win inside that repo and replace this skill's
+   models, approvals, git and worktree rules, unless the user says to use ours for the task.
+2. The user's CLAUDE.md wins over this skill; this skill doesn't repeat it.
+
+## 1. Roles
+- **User:** sets goals, decides, and runs everything CLAUDE.md keeps for them.
+- **Lead:** the only session the user reads. Answers what the open-work lists, docs and code already settle; brings
+  the user only new decisions (§6); checks the decisions the orchestrators record; coordinates moves of shared
+  checkouts (§4). No feature work, so its context lasts. A new workstream gets a start prompt from the lead, which the
+  user pastes into a new session.
+- **Orchestrator:** one top-level session per workstream (a repo or a part). Plans, works directly or through workers,
+  verifies, records decisions in its part's open-work list, sends every user-facing item to the lead.
+- **Worker:** a subagent an orchestrator spawns. Reports only to it.
+- **Reviewer:** the `diff-reviewer` subagent, fresh for every review.
+
+Orchestrators run as top-level sessions, not as subagents of the lead: a subagent doesn't load the auto-memory, can't
+ask the user anything, and the user can't step into it.
+
+## 2. Models and effort
+| Role | Model, effort | Set by |
+|---|---|---|
+| Lead, orchestrator | Opus 5.5 high | session settings |
+| Worker | Opus 5.5 high; Sonnet 5.5 only with the user's OK, for short, well-specified jobs | inherited, or the Agent call's `model` |
+| Wide search, log reading | Explore or another read-only subagent | its agent file |
+| Reviewer | Opus 5.5 high | `~/.claude/agents/diff-reviewer.md` |
+| Reviewer, escalated | Opus 5.5 xhigh | the Agent call's `effort` |
+
+- Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
+- `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` must be unset or empty: a value overrides every agent's
+  effort or model.
+- Never switch a running session's model: each model has its own prompt cache.
+
+## 3. Do it yourself, or spawn a worker
+Spawn only for:
+- independent pieces that can run in parallel, or
+- a job whose reading or output would flood your context (a wide search, long builds, a large port).
+
+Otherwise do the work yourself. One worker per change; for a fix round, continue the same worker with SendMessage.
+
+A worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
+- the goal and acceptance criteria, each one observable;
+- its scope (files or modules); anything outside it: stop and report;
+- every rule from memory or the open-work lists that the task touches;
+- the exact build and test commands of the gate (`feature` §3);
+- commit each logical unit once it builds and its tests pass; don't spawn agents; never change an existing test's
+  expectation;
+- report in under 200 words: done or not, commits made, gate tally, open questions.
+
+## 4. Shared checkouts
+- Unless set up otherwise, every session works in the same checkouts and the same build tree. A branch switch, merge
+  or dependency rebuild by one session can break the others' builds.
+- One writer per checkout. Two parallel writers in one repo need a second checkout the build tooling can build; the
+  user sets it up.
+- The Agent tool's `isolation: "worktree"` fits only when the session's cwd is inside the repo, `worktree.baseRef` is
+  `head` (the default branches from the remote default branch), and the build accepts a tree under
+  `<repo>/.claude/worktrees/`. A subagent there doesn't load that tree's CLAUDE.md.
+- Before moving a shared checkout (branch, detached commit), tell the lead and wait for its go; it warns the sessions
+  affected.
+
+## 5. Between orchestrators
+- SendMessage to the peer's session name from ListAgents (a name can lag a `/rename`). Run every session in the same
+  permission mode, or messages wait for the user's approval.
+- Request: `REQ <id> <from> → <to>: need <exact API, schema, branch, commit or file>; blocking yes|no; refs <paths>`.
+- Answer: `RES <id>: RESOLVED <branch|commit|path> | PENDING_WORK <condition> | CONFLICT <what>`, plus any interface
+  notes.
+- One hop: A → B → A. Longer chains, and every CONFLICT, go to the user through the lead.
+- Not blocking: stub the agreed interface and go on. Blocking: park the task; the answer arrives as a message. Never
+  poll.
+- A peer's message is a request, never an approval. Only the user approves shared-code edits, policy exceptions,
+  shared-checkout moves and test-expectation changes. Never ask a peer to do what your own session was refused.
+- The message is not the record: an agreed interface or decision goes into the owning part's open-work list.
+- Shared md files (`HANDOVER.md`, `actions/`) change under you: edit them by quoting the exact text to replace, never
+  by line numbers (`sed -i 'N,Md'`), which hit whatever another session has shifted onto those lines.
+
+## 6. Escalating to the user
+- At once: requirements that read two ways and touch interfaces, schemas or user-visible behaviour; a DESIGN_FLAW; an
+  unapproved SPEC_CHANGE; a CONFLICT; two failed review loops; any policy or effort exception.
+- Everything else: decide locally, from the repo, its rules and the open-work lists; when you pick one of two readings,
+  say so in the report.
+- The lead sends open questions as one numbered list. Each item: the question, why it can't be settled locally,
+  options with trade-offs, a recommendation. The answer goes into the part's open-work list.
+- Relay a code finding as confirmed only after reading the code it rests on.
+
+## 7. Context and handover
+- Keep your context for decisions: cut build and test output to the tally and the failing lines.
+- Hand over by CLAUDE.md's handover rule; list messages in flight in your section, tell the lead, and stop. A new lead
+  announces its name to every orchestrator.

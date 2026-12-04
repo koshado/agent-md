@@ -1,0 +1,81 @@
+---
+name: feature
+description: >
+  The change pipeline for any non-trivial code change (feature, fix, port,
+  refactor). Use whenever you implement or change code beyond a typo, comment
+  or formatting fix.
+---
+
+# Feature workflow
+
+Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do steps 2 and 3 and report.
+
+## 1. Before editing
+- Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
+  unchanged, shown by a before/after replay (§5).
+- Read the engineering-guide sections the change touches.
+- Other sessions may share the repo's checkout, and a branch switch moves it for all of them. If
+  `git -C <repo> status` shows changes you didn't make, or another session works in that repo, coordinate first
+  (through the lead when one runs). Then `git -C <repo> switch -c <type>/<topic>`.
+
+## 2. Edit and commit
+Commit each logical unit once it builds and its tests pass.
+
+## 3. Gate (deterministic, before any review)
+1. Build, then the change's tests and the existing tests. Fast tests only: no training, long evaluations or hardware.
+2. Classify a failure before editing. CODE_BUG: fix the code, leave the tests. SPEC_CHANGE (an existing test's
+   expectation must change): stop, the user decides. DESIGN_FLAW: stop, escalate. The same failure after 3 fixes is
+   a DESIGN_FLAW.
+3. The checks are read-only: never edit, loosen, skip or delete an existing test, its registration in the build, or
+   a doc's "What can break" section without the user's OK.
+4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
+   shared state) or report it with the evidence. The user decides on deleting it.
+5. Whoever owns the change re-runs the gate before review; a worker's "all green" is not evidence.
+6. `git -C <repo> diff --name-status <merge-base> -- <test paths>` (test dirs and files, test registration in build
+   files): any M, D or R sets `EXISTING_TESTS_MODIFIED=true`.
+
+## 4. Review
+- Trivial (comments, typos, formatting, docs; no logic, config or test change): self-review.
+- Otherwise, once the gate is green, spawn `diff-reviewer` with only: the acceptance criteria, approved SPEC_CHANGE
+  notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>` (committed and uncommitted
+  work), the untracked files from `git -C <repo> status --porcelain`, the docs of the features the diff touches, and
+  rules from your memory the code must follow. Never your opinion of the code.
+- Triage; don't re-review the diff:
+  - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
+    drop it, with one line why.
+  - PRE_EXISTING or out of scope: report, don't fix. MINOR: optional.
+- Fix round: fix the whole class the finding names, not just its line; commit; gate again; a fresh reviewer gets the
+  full diff plus the previous findings.
+- An APPROVE covers the diff it saw. If the diff changes afterwards, review again.
+- Re-test only if the review changed code. A scorecard (A+ to F for the touched code on design, performance,
+  readability, debuggability and the tokens a typical change there costs; one line each) only when the user asks or
+  the change is major.
+
+## 5. What the gate can't see
+- Offline replays you can measure (headless, recorded input, a numeric pass/fail such as an output diff against a
+  saved baseline): run them yourself, like slow tests. Anything that needs judgement to read (qualitative output,
+  scores against ground truth from draft models or unfinished tools), and hardware, vehicles, training or long GPU
+  runs, is the user's: give the exact commands, what to look at, and what a pass looks like. The user's judgement
+  wins.
+- Port or refactor: replay old and new on the same recordings and diff the outputs; every difference is a bug or an
+  approved, listed change.
+- Deploy targets: name any risk for the oldest target and give the commands that check it there.
+- Never call a change verified beyond the checks that ran.
+
+## 6. Merge back, or stop for the user
+- Merge back once the gate is green, the review approves and nothing waits on the user. If the base moved, merge it
+  into the branch and run the gate again; then `git -C <repo> switch <base>` and
+  `git -C <repo> merge --no-ff <type>/<topic>`. On a conflict, `git merge --abort` and bring it to the user. Never
+  push, delete a branch or rewrite history.
+- Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and
+  open-work lists don't settle; a check only they can judge; a SPEC_CHANGE or DESIGN_FLAW; a second
+  CHANGES_REQUIRED; or ESCALATE_ARCHITECTURE.
+
+## 7. Report
+- What changed; the commits and whether they're merged; the gate tally; the review verdict and each finding's fate
+  (fixed, reviewer wrong, intentional, not worth it); the checks that ran and those left to the user; what these
+  checks would not catch; how to revert (the merge commit, plus any deployed artifact to roll back); merged branches
+  you can delete.
+- When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
+  model didn't have in front of it, and propose where to fix it at the source (a guide section, the feature doc's
+  "What can break" section, a CLAUDE.md line, a lint rule). The user decides.

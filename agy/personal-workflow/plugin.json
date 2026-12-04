@@ -1,0 +1,6 @@
+{
+  "name": "personal-workflow",
+  "displayName": "Personal Workflow",
+  "version": "1.0.0",
+  "description": "Gemini/Antigravity equivalents of personal feature, orchestrator, and no-ai-slop skills plus diff-reviewer and Explore subagents."
+}
