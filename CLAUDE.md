@@ -30,8 +30,8 @@
    sections stay. Context size: the input and cache tokens of the last request in the session's transcript.
 
 ## Code
-9. **Coding standard: the engineering guide for the language**, `<ws>/src/md_files/ENGINEERING_GUIDE_CPP.md`
-   or `ENGINEERING_GUIDE_PYTHON.md`; read the sections a change touches, and name any exception you make, and why, in
+9. **Coding standard: the engineering guide for the language**, `guides/ENGINEERING_GUIDE_CPP.md` or
+   `guides/ENGINEERING_GUIDE_PYTHON.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md` gives its path); read the sections a change touches, and name any exception you make, and why, in
    one line. A repo's own standard and conventions win on style; raise correctness conflicts. A docstring is at most
    3 lines and says what that code does, nothing beyond it. Make code clear before commenting it; a comment, where one
    is still needed, is 1-2 lines and says why, not what. Both follow the `no-ai-slop` skill.

@@ -15,6 +15,9 @@ symlink at the path it expects.
 | `workspaces/zmq_ws/AGENTS.md` | `<zmq_ws>/src/AGENTS.md` |
 | `workspaces/ros_ws/AGENTS.md` | `<ros_ws>/src/AGENTS.md` |
 
+`guides/` holds the C++ and Python engineering guides that `CLAUDE.md` rule 9 names as the coding standard. Nothing
+links to them; agents read them here.
+
 Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
 `CLAUDE.md` and AGY reads `AGENTS.md`.
 
