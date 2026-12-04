@@ -5,7 +5,7 @@
 - **Never copy config contents into notes.** Don't record what `alpha.yaml` or ml_detector's
   `models/model_config.json` holds (key-to-`.dat` mappings, `default_models`, detector blocks, class lists) in
   md_files, actions lists, docs or memory. They change often; read the file when the value matters.
-- **Use the bx aliases.** After `source /mnt/hdd/zmq_ws/build/setup.sh`: `bxbuild <pkg>`, `bxrun <pkg> <exe> [yaml]`,
+- **Use the bx aliases.** After `source <ws>/build/setup.sh` (workspace path in `WORKSPACE.md`): `bxbuild <pkg>`, `bxrun <pkg> <exe> [yaml]`,
   `bxclangformat <pkg>`. No raw `bxtool_*` paths or hand-rolled clang-format. Only on bxmw `dev_stable` without a
   sourced `setup.sh`: `python3 src/bxmw/scripts/toolkit/bxtool_*.py` from the workspace root.
 - **Open work lives only in `src/md_files/actions/<PART>.md`**, one list per repo or part. A new item goes into its
@@ -14,7 +14,7 @@
   git repo, so the user runs any `mv`/`rm` there.
 - **eval_ml results are the user's to judge** (ml_detector `scripts/eval_ml/`) until they say otherwise: give the
   commands, don't score the run yourself. Test runs use the HTX pair
-  `/mnt/hdd/zmq_ws/data/2026-11-18/2026-11-18-11-55-14_utc+08_htx_dry_run_18_nov_01.bxlog` + `_02`, never
+  `<ws>/data/2026-11-18/2026-11-18-11-55-14_utc+08_htx_dry_run_18_nov_01.bxlog` + `_02`, never
   `2026-11-10-16-46-26_utc+08_sit_fish_00`.
 - **Vehicle checks only when the task needs them**, and nothing may break or clutter the vehicle:
   - Read-only commands and plain subscribers (`bxcmd list/hz/echo`). No binds (`bxlogger play`, `bxpub`,

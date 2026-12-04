@@ -78,4 +78,4 @@ Commit each logical unit once it builds and its tests pass.
   you can delete.
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
   model didn't have in front of it, and propose where to fix it at the source (a guide section, the feature doc's
-  "What can break" section, a CLAUDE.md line, a lint rule). The user decides.
+  "What can break" section, a GEMINI.md / CLAUDE.md line, a lint rule). The user decides.

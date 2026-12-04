@@ -5,14 +5,15 @@ symlink at the path it expects.
 
 | File | Linked from |
 |---|---|
-| `CLAUDE.md` | `~/.claude/CLAUDE.md`; `~/.gemini/GEMINI.md` links to that |
+| `CLAUDE.md` | `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` |
 | `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` and `agy/personal-workflow/skills/<name>` |
-| `claude/skills/orchestrator`, `claude/skills/socratic-tutor` | `~/.claude/skills/<name>` |
+| `shared/skills/socratic-tutor` | `~/.claude/skills/socratic-tutor` and `~/.gemini/config/skills/socratic-tutor` |
+| `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
 | `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/rules/` | `~/.gemini/config/rules` |
-| `workspaces/zmq_ws/AGENTS.md` | `/mnt/hdd/zmq_ws/src/AGENTS.md` |
-| `workspaces/ros_ws/AGENTS.md` | `/mnt/hdd/ros_ws/src/AGENTS.md` |
+| `workspaces/zmq_ws/AGENTS.md` | `<zmq_ws>/src/AGENTS.md` |
+| `workspaces/ros_ws/AGENTS.md` | `<ros_ws>/src/AGENTS.md` |
 
 Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
 `CLAUDE.md` and AGY reads `AGENTS.md`.
