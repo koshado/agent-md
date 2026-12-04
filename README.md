@@ -12,7 +12,7 @@ symlink at the path it expects.
 | `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/rules/` | `~/.gemini/config/rules` |
 | `workspaces/zmq_ws/AGENTS.md` | `/mnt/hdd/zmq_ws/src/AGENTS.md` |
-| `workspaces/ros_ws/AGENTS.md` | `/mnt/hdd/neo_ws/src/AGENTS.md` |
+| `workspaces/ros_ws/AGENTS.md` | `/mnt/hdd/ros_ws/src/AGENTS.md` |
 
 Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
 `CLAUDE.md` and AGY reads `AGENTS.md`.
