@@ -54,10 +54,10 @@ In `/swarm`, run `swarm(action="models")` first and pin exact model + thinking-l
 | Reviewer, escalated | Neon (XHigh) | Opus xhigh | `swarm` `add` `model` (or user session) |
 
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
-- Trial of the scripted and mid-tier workers until 2026-12-21. After each worker job, append one row to
-  `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds, result (merged,
-  handed to Neon High / Opus, sent to the user). On 2026-12-21 the lead sums it up for the user, who decides whether
-  the rows stay.
+- Trial of the scripted and mid-tier workers until 2026-12-21. After each code worker (Neon Medium or High) or scripted
+  edit job, append one row to `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review
+  rounds, result (merged, handed to Neon High / Opus, sent to the user). Log a scripted gate re-run only when it
+  misfires. On 2026-12-21 the lead sums it up for the user, who decides whether the rows stay.
 - **Quota fallback:** When Gemini usage/quota runs out, switch waiting workers (or the coordinator) to their Claude
   equivalent via `swarm(action="model", name=..., model=...)` — never `kill` and `add` instead, so conversation history
   is preserved. Outside `/swarm`, notify the user to switch the UI session model.
@@ -68,11 +68,11 @@ In `/swarm`, run `swarm(action="models")` first and pin exact model + thinking-l
 ## 3. Do it yourself, or spawn a worker
 Do it yourself only for:
 - judgement and planning reads (interfaces, cited functions during review triage);
-- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, small config tweaks such as `alpha.yaml`,
-  and doc/comment/typo fixes);
-- one-shot edits whose target is already in context, needing no extra discovery and either no build/test or one fast
-  check with short output. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to
-  a worker.
+- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, a single config value, and
+  doc/comment/typo fixes);
+- one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
+  extra discovery and either no build/test or one fast check with short output. If a direct edit fails a build or test,
+  or starts pulling in other files, stop and hand it to a worker.
 
 Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
 run in parallel, bulk mechanical edits, and jobs whose reading or output would flood your context (long builds, a wide
@@ -84,7 +84,7 @@ Pick the worker's model from the task; the first match wins, and when unsure tak
    re-run (`feature` §3). Scripted workers never write or change code or tests. Run short git commands (branch switch,
    merge) directly instead of spawning a scripted worker.
 2. **Neon (High) (fallback: Opus high):** the task has any of: a port; a design choice still open; debugging an unknown
-   root cause (narrow the cause first, then a code worker can fix it); concurrency or timing; an interface, schema or
+   root cause (the Neon (High) worker finds and fixes it); concurrency or timing; an interface, schema or
    message format another component reads; a multi-module change unless module boundaries are fixed in the brief;
    vehicle-facing or safety-relevant code; a rewrite of an existing test; an acceptance criterion you can't state as an
    observable check.
@@ -97,14 +97,15 @@ too, hand the change to a fresh Neon (High) worker; §6 counts review loops from
 for each review round.
 
 A scripted worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
-failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. Shared md
-files are edited by quoting the exact text (§4).
+failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. On a passing
+command run, report the exit code and the build or test tool's summary line word for word. Shared md files are edited by
+quoting the exact text (§4).
 
 A spawned code worker/helper sees nothing of the caller's conversation (unless forked); the brief is all it knows. Keep
 briefs detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to
 `path:line` or symbols instead of pasting repo code (inline only rules from memory or open-work lists not in the repo);
-write `none` for an empty section. Don't leave test design solely to a mid-tier worker; for high-risk or tricky specs,
-spawn a separate worker to write tests from the spec.
+write `none` for an empty section. Write the TESTS section yourself (test cases, edge cases, invariants); don't leave
+test design to the worker.
 
 ```text
 GOAL: <what changes, 1-2 lines>

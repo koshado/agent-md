@@ -46,10 +46,10 @@ ask the user anything, and the user can't step into it.
 | Reviewer, escalated | Opus 5.5 xhigh | the Agent call's `effort` |
 
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
-- Trial of the Haiku and Sonnet workers until 2026-12-21. After each code worker or Haiku edit job, append one row to
-  `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds, result (merged,
-  handed to Opus, sent to the user). Log a Haiku gate re-run only when it misfires. On 2026-12-21 the lead sums it up
-  for the user, who decides whether the rows stay.
+- Trial of the Haiku and Sonnet workers until 2026-12-21. After each code worker (Sonnet or Opus) or Haiku edit job,
+  append one row to `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds,
+  result (merged, handed to Opus, sent to the user). Log a Haiku gate re-run only when it misfires. On 2026-12-21 the
+  lead sums it up for the user, who decides whether the rows stay.
 - `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` must be unset or empty: a value overrides every agent's
   effort or model.
 - Never switch a running session's model: each model has its own prompt cache.
@@ -84,9 +84,9 @@ below. If a Sonnet worker's fix round fails review too, hand the change to a fre
 from there.
 
 A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
-failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. On a pass,
-report the exit code and the build or test tool's summary line word for word. Shared md
-files are edited by quoting the exact text (§5).
+failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. On a passing
+command run, report the exit code and the build or test tool's summary line word for word. Shared md files are edited by
+quoting the exact text (§5).
 
 A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows. Keep briefs
 detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to
