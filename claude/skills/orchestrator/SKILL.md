@@ -20,7 +20,7 @@ ladder, peer protocol and escalation rules.
 | `global rules` | `CLAUDE.md` |
 | `lead` / `orchestrator` | Top-level session, Opus 5.5 high (session settings); `lead` if user passed `lead`, else named workstream |
 | `command-tier` | `Agent` with `model: "haiku"` (Haiku 5.5) |
-| `mid-tier` | `Agent` with `model: "sonnet"`, `effort: "high"` (Sonnet 5.5 high) |
+| `mid-tier` | `Agent` with `model: "sonnet"`, `effort: "high"` (Sonnet 5.5 high); must be a fresh agent (forks inherit the parent's model and ignore `model: "sonnet"`) |
 | `top-tier` | `Agent` with inherited model (Opus 5.5 high) |
 | `searcher` | `Explore` subagent (model/effort set in `~/.claude/agents/Explore.md`) |
 | `reviewer` | `diff-reviewer` subagent (default set in `~/.claude/agents/diff-reviewer.md`; escalated: `effort: "xhigh"`) |

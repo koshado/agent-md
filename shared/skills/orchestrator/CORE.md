@@ -7,7 +7,7 @@ If the mode or workstream is unclear, ask. Each code change follows the `feature
 re-run, review and triage; workers implement.
 
 ## 0. Precedence
-A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global rule 12).
+A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global workflow rule).
 
 ## 1. Roles
 - **User:** sets goals, decides, and runs everything global rules keep for them.
@@ -66,7 +66,7 @@ test design to the worker.
 GOAL: <what changes, 1-2 lines>
 START AT: <path:line or symbols already located>
 SCOPE: <allowed files or modules; outside this, stop and report>
-CONSTRAINTS: <interfaces, schemas, message formats and patterns to keep; module to extend (global rule 10); touched rules from memory or open-work lists>
+CONSTRAINTS: <interfaces, schemas, message formats and patterns to keep; module to extend (global "Extend before you add" rule); touched rules from memory or open-work lists>
 ACCEPTANCE: <observable checks>
 TESTS: <required test cases, edge cases and invariants>
 GATE: <exact build and test commands (feature §3)>
@@ -83,7 +83,7 @@ DO NOT TOUCH: <PRE_EXISTING or dropped items>
 GATE: <exact commands; commit and report in under 200 words>
 ```
 
-**Escalation ladder (overrides `feature` §3's 3-fix `DESIGN_FLAW` cap and §6's 2-loop stop while mid-tier workers run):**
+**Escalation ladder (overrides `feature` §3's 3-fix `DESIGN_FLAW` cap and §6's 2-loop stop for workers):**
 - **Stuck worker** (hits 3 failed gate runs without shrinking failures, or 5 failed runs total on one unit): if the cause
   is a real `DESIGN_FLAW`, stop and escalate to the user. If the brief missed a constraint, send one new brief naming
   the cause. If it stops again, hand a mid-tier worker's task to a fresh top-tier worker; escalate a top-tier worker's
@@ -94,8 +94,8 @@ GATE: <exact commands; commit and report in under 200 words>
 
 ## 4. Shared checkouts and files
 - Before moving a shared checkout (branch switch, merge, detached commit) or rebuilding a shared dependency (`bxschema`,
-  `bxmw`) that can break other sessions' shared `build/` tree, tell the lead and wait for its go; it warns affected
-  sessions.
+  `bxmw`) that can break other sessions' shared `build/` tree, coordinate through the lead when one runs (wait for its
+  go so it can warn affected sessions).
 - One writer per checkout. Two parallel writers in one repo need a second checkout the build tooling can build; the user
   sets it up (unless the harness supports an isolated working copy the build accepts).
 - Shared md files (`HANDOVER.md`, `actions/`) change under you: edit them by quoting the exact text to replace, never by
@@ -114,11 +114,12 @@ GATE: <exact commands; commit and report in under 200 words>
 ## 6. Escalating to the user
 - Escalate on `feature` §6's triggers, a `CONFLICT` (§5), or any policy or effort exception.
 - Everything else (minor internal ambiguities): decide locally from the repo, its rules and the open-work lists; say
-  which reading you picked in the report (overrides global rule 2 for internal details).
+  which reading you picked in the report (overrides global "Surface, don't guess" for internal details).
 - Read the code it rests on (whole functions) before relaying a code finding as confirmed.
 - The lead collects orchestrators' open items into one numbered list for the user; answers go into the owning part's
   open-work list.
 
 ## 7. Context and handover
 - Keep your context for decisions: cut build and test output to the tally and the failing lines.
-- Hand over by global rule 8; list open peer requests or active workers in your section, tell the lead, and stop.
+- Hand over by the global handover rule; list open peer requests or active workers in your section, tell the lead when
+  one runs, and stop.
