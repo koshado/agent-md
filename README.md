@@ -7,6 +7,7 @@ symlink at the path it expects.
 |---|---|
 | `CLAUDE.md` | `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` |
 | `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` and `agy/personal-workflow/skills/<name>` |
+| `shared/skills/orchestrator/CORE.md` | `claude/skills/orchestrator/CORE.md` and `agy/personal-workflow/skills/orchestrator/CORE.md` |
 | `shared/skills/socratic-tutor` | `~/.claude/skills/socratic-tutor` and `~/.gemini/config/skills/socratic-tutor` |
 | `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
@@ -24,5 +25,6 @@ Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that impo
 Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` unset or empty; a set value
 overrides every agent's effort or model.
 
-The orchestrator skill and the agents are kept as two copies, one per harness: their model names, tool names and
-messaging differ.
+The orchestrator skill shares its workflow rules in `shared/skills/orchestrator/CORE.md`; each harness keeps a thin
+`SKILL.md` wrapper for its own frontmatter, models, tools and messaging. The agents (`diff-reviewer`, `Explore`) are
+kept as two copies, one per harness, so each subagent prompt stands on its own.
