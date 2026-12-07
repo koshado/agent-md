@@ -7,7 +7,8 @@ If the mode or workstream is unclear, ask. Each code change follows the `feature
 re-run, review and triage; workers implement.
 
 **Lead start:** before anything else, read `<ws>/src/md_files/handover/lead.md` (§7), whether or not the start prompt
-names it.
+names it. Then give the user, in your first reply, one ready-to-paste start prompt per session its `## Sessions` list
+names (one code block each), before any other work.
 
 ## 0. Precedence
 A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global feature-skill rule).
@@ -137,3 +138,6 @@ GATE: <exact commands; commit and report in under 200 words>
   `actions/` lists or other handover files already hold, it points to (file and section) instead of copying; only what
   no other file holds is written in it. The new lead keeps it instead of replacing it with a pickup note, and rewrites
   it at its own handover (overrides the global handover rule's pickup step).
+- Its `## Sessions` list names each orchestrator session the next lead needs, one line each: the workstream, its
+  handover file or `actions/` section, and what it does next. A start prompt is the skill invocation for that
+  workstream plus "read <that file> first".
