@@ -78,30 +78,40 @@ Pick the worker's model from the task; the first match wins, and when unsure tak
 3. **Sonnet:** everything else: code changes and new tests inside one module (or across modules with fixed boundaries),
    root cause known, every acceptance criterion observable, the gate commands known.
 
-One code worker per change. For a fix round, continue the same worker with SendMessage passing only the triaged,
-confirmed BLOCKER and MAJOR findings (plus any MINOR you chose), telling it to fix the whole defect class and leaving
-out PRE_EXISTING or dropped items. If a Sonnet worker's fix round fails review too, hand the change to a fresh Opus
-worker; §6 counts review loops from there.
+One code worker per change. For a fix round, continue the same worker with SendMessage using the fix-round skeleton
+below. If a Sonnet worker's fix round fails review too, hand the change to a fresh Opus worker; §6 counts review loops
+from there.
 
 A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
 failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. Shared md
 files are edited by quoting the exact text (§5).
 
-A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
-- the goal and acceptance criteria, each one observable;
-- starting file paths and symbols you already located, so the worker doesn't re-search;
-- its scope (files or modules); anything outside it: stop and report;
-- the constraints the change must keep: the interfaces, schemas and message formats that stay as they are, the
-  pattern to follow, the existing module to extend (CLAUDE.md rule 10);
-- the required test cases, edge cases and invariants the new tests must cover (don't leave test design solely to a
-  Sonnet worker); for high-risk or tricky specs, spawn a separate worker to write tests from the spec;
-- every rule from memory or the open-work lists that the task touches;
-- the exact build and test commands of the gate (`feature` §3);
-- commit each logical unit once it builds and its tests pass; don't spawn agents; never change an existing test's
-  expectation;
-- stuck limit: stop after 3 failed gate runs without shrinking the failure set, or 5 failed runs total on one unit;
-  report the exact failing command, failing lines and what you tried;
-- report in under 200 words: done or not, commits made, gate tally, open questions.
+A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows. Keep briefs
+detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to
+`path:line` or symbols instead of pasting repo code (inline only rules from memory or open-work lists not in the repo);
+write `none` for an empty section. Don't leave test design solely to a Sonnet worker; for high-risk or tricky specs,
+spawn a separate worker to write tests from the spec.
+
+```text
+GOAL: <what changes, 1-2 lines>
+START AT: <path:line or symbols already located>
+SCOPE: <allowed files or modules; outside this, stop and report>
+CONSTRAINTS: <interfaces, schemas, message formats and patterns to keep; module to extend (CLAUDE.md rule 10); touched rules from memory or open-work lists>
+ACCEPTANCE: <observable checks>
+TESTS: <required test cases, edge cases and invariants>
+GATE: <exact build and test commands (feature §3)>
+RULES: commit each logical unit once it builds and passes; don't spawn agents; never change an existing test's expectation; stop after 3 failed gate runs without shrinking the failure set (or 5 failed runs total on one unit) with command, failing lines and what you tried; report in under 200 words (done or not, commits made, gate tally, open questions).
+```
+
+Fix-round message (SendMessage to the same worker; never paste raw `diff-reviewer` output):
+
+```text
+FIX ROUND <n>:
+FIX (whole defect class, not only the cited line):
+- <file:line>: <triaged, confirmed BLOCKER/MAJOR (plus any chosen MINOR) and required fix>
+DO NOT TOUCH: <PRE_EXISTING or dropped items>
+GATE: <exact commands; commit and report in under 200 words>
+```
 
 A worker that stops as stuck gets one new brief naming the cause. If it stops again, a Sonnet worker's task goes to a
 fresh Opus worker; an Opus worker's goes to the user (§6). Give the reviewer the same constraints (`feature` §4).
