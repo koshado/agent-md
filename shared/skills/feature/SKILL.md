@@ -36,8 +36,9 @@ Commit each logical unit once it builds and its tests pass.
 
 ## 4. Review
 - Trivial (comments, typos, formatting, docs; no logic, config or test change): self-review.
-- Otherwise, once the gate is green, spawn `diff-reviewer` with only: the acceptance criteria, approved SPEC_CHANGE
-  notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>` (committed and uncommitted
+- Otherwise, once the gate is green, spawn `diff-reviewer` with only: the acceptance criteria, the constraints the
+  change must keep (interfaces, schemas, patterns) when the plan set any, approved SPEC_CHANGE notes,
+  `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>` (committed and uncommitted
   work), the untracked files from `git -C <repo> status --porcelain`, the docs of the features the diff touches, and
   rules from your memory the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:

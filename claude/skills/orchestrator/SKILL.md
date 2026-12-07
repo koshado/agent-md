@@ -78,11 +78,17 @@ files are edited by quoting the exact text (§5). A merge into a shared checkout
 A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
 - the goal and acceptance criteria, each one observable;
 - its scope (files or modules); anything outside it: stop and report;
+- the constraints the change must keep: the interfaces, schemas and message formats that stay as they are, the
+  pattern to follow, the existing module to extend (CLAUDE.md rule 10);
 - every rule from memory or the open-work lists that the task touches;
 - the exact build and test commands of the gate (`feature` §3);
 - commit each logical unit once it builds and its tests pass; don't spawn agents; never change an existing test's
   expectation;
+- the same build or test failure three times in a row: stop and report what you tried;
 - report in under 200 words: done or not, commits made, gate tally, open questions.
+
+A worker that stops as stuck gets one new brief naming the cause. If it stops again, a Sonnet worker's task goes to a
+fresh Opus worker; an Opus worker's goes to the user (§6). Give the reviewer the same constraints (`feature` §4).
 
 ## 4. Shared checkouts
 - Unless set up otherwise, every session works in the same checkouts and the same build tree. A branch switch, merge
