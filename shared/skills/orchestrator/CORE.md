@@ -133,7 +133,7 @@ GATE: <exact commands; commit and report in under 200 words>
 - Hand over by the global handover rule; list open peer requests or active workers in your handover file, tell the lead
   when one runs, and stop.
 - **Lead handover file:** the lead always hands over to `<ws>/src/md_files/handover/lead.md`, never a session-named
-  file, because a new lead reads only that file. Anything a new lead should know goes in it: state, waits, open
-  decisions, running sessions and the files to read first. The new lead keeps it instead of replacing it with a pickup
-  note, and rewrites it at its own handover (overrides the global handover rule's "only what they don't hold" and
-  pickup steps).
+  file, because a new lead starts from that file. It must lead to everything a new lead should know: what the
+  `actions/` lists or other handover files already hold, it points to (file and section) instead of copying; only what
+  no other file holds is written in it. The new lead keeps it instead of replacing it with a pickup note, and rewrites
+  it at its own handover (overrides the global handover rule's pickup step).
