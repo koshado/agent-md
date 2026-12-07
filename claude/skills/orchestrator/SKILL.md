@@ -46,9 +46,10 @@ ask the user anything, and the user can't step into it.
 | Reviewer, escalated | Opus 5.5 xhigh | the Agent call's `effort` |
 
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
-- Trial of the Haiku and Sonnet workers until 2026-12-21. After each worker job, append one row to
+- Trial of the Haiku and Sonnet workers until 2026-12-21. After each code worker or Haiku edit job, append one row to
   `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds, result (merged,
-  handed to Opus, sent to the user). On 2026-12-21 the lead sums it up for the user, who decides whether the rows stay.
+  handed to Opus, sent to the user). Log a Haiku gate re-run only when it misfires. On 2026-12-21 the lead sums it up
+  for the user, who decides whether the rows stay.
 - `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` must be unset or empty: a value overrides every agent's
   effort or model.
 - Never switch a running session's model: each model has its own prompt cache.
@@ -56,11 +57,11 @@ ask the user anything, and the user can't step into it.
 ## 3. Do it yourself, or spawn a worker
 Do it yourself only for:
 - judgement and planning reads (interfaces, cited functions during review triage);
-- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, small config tweaks such as `alpha.yaml`,
-  and doc/comment/typo fixes);
-- one-shot edits whose target is already in context, needing no extra discovery and either no build/test or one fast
-  check with short output. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to
-  a worker.
+- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, a single config value, and
+  doc/comment/typo fixes);
+- one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
+  extra discovery and either no build/test or one fast check with short output. If a direct edit fails a build or
+  test, or starts pulling in other files, stop and hand it to a worker.
 
 Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
 run in parallel, bulk mechanical edits, and jobs whose reading or output would flood your context (long builds, a wide
@@ -71,8 +72,8 @@ Pick the worker's model from the task; the first match wins, and when unsure tak
    given (any number of files), or a noisy fixed command sequence such as an independent gate re-run (`feature` §3).
    Haiku never writes or changes code or tests. Run short git commands (branch switch, merge) directly instead of
    spawning Haiku.
-2. **Opus:** the task has any of: a port; a design choice still open; debugging an unknown root cause (narrow the cause
-   first, then Sonnet can fix it); concurrency or timing; an interface, schema or message format another component
+2. **Opus:** the task has any of: a port; a design choice still open; debugging an unknown root cause (the Opus worker
+   finds and fixes it); concurrency or timing; an interface, schema or message format another component
    reads; a multi-module change unless module boundaries are fixed in the brief; vehicle-facing or safety-relevant code;
    a rewrite of an existing test; an acceptance criterion you can't state as an observable check.
 3. **Sonnet:** everything else: code changes and new tests inside one module (or across modules with fixed boundaries),
@@ -83,14 +84,15 @@ below. If a Sonnet worker's fix round fails review too, hand the change to a fre
 from there.
 
 A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
-failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. Shared md
+failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. On a pass,
+report the exit code and the build or test tool's summary line word for word. Shared md
 files are edited by quoting the exact text (§5).
 
 A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows. Keep briefs
 detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to
 `path:line` or symbols instead of pasting repo code (inline only rules from memory or open-work lists not in the repo);
-write `none` for an empty section. Don't leave test design solely to a Sonnet worker; for high-risk or tricky specs,
-spawn a separate worker to write tests from the spec.
+write `none` for an empty section. Write the TESTS section yourself (test cases, edge cases, invariants); don't leave
+test design to the worker.
 
 ```text
 GOAL: <what changes, 1-2 lines>
