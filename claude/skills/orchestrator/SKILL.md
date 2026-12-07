@@ -37,24 +37,45 @@ ask the user anything, and the user can't step into it.
 | Role | Model, effort | Set by |
 |---|---|---|
 | Lead, orchestrator | Opus 5.5 high | session settings |
-| Worker | Opus 5.5 high; Sonnet 5.5 only with the user's OK, for short, well-specified jobs | inherited, or the Agent call's `model` |
+| Worker, scripted (§3) | Haiku 5.5 | the Agent call's `model: "haiku"` |
+| Worker, code (§3) | Sonnet 5.5 high | the Agent call's `model: "sonnet"`, `effort: "high"` |
+| Worker, judgement (§3) | Opus 5.5 high | inherited |
 | Wide search, log reading | Explore or another read-only subagent | its agent file |
 | Reviewer | Opus 5.5 high | `~/.claude/agents/diff-reviewer.md` |
 | Reviewer, escalated | Opus 5.5 xhigh | the Agent call's `effort` |
 
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
+- Trial of the Haiku and Sonnet workers until 2026-12-21. After each worker job, append one row to
+  `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds, result (merged,
+  handed to Opus, sent to the user). On 2026-12-21 the lead sums it up for the user, who decides whether the rows stay.
 - `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` must be unset or empty: a value overrides every agent's
   effort or model.
 - Never switch a running session's model: each model has its own prompt cache.
 
 ## 3. Do it yourself, or spawn a worker
-Spawn only for:
-- independent pieces that can run in parallel, or
-- a job whose reading or output would flood your context (a wide search, long builds, a large port).
+Do it yourself only when all three hold: one or two files, under about 20 changed lines, and you can write the whole
+diff now without more reading. A worker's brief costs more tokens than a change that small. Everything bigger goes to a
+worker, as do independent pieces that can run in parallel and jobs whose output would flood your context (long
+builds, a wide search: Explore).
 
-Otherwise do the work yourself. One worker per change; for a fix round, continue the same worker with SendMessage.
+Pick the worker's model from the task; the first match wins, and when unsure take the stronger model:
+1. **Haiku:** the brief states the result exactly and leaves no choice: text replacements with the old and new text
+   given (any number of files), or a fixed command sequence such as the gate re-run and the merge (`feature` §3, §6).
+   Haiku never writes or changes code or tests.
+2. **Opus:** the task has any of: a port; a design choice still open; concurrency or timing; an interface, schema or
+   message format another component reads; vehicle-facing or safety-relevant code; a rewrite of an existing test; an
+   acceptance criterion you can't state as an observable check.
+3. **Sonnet:** everything else: code changes and new tests inside one module, every acceptance criterion observable,
+   the gate commands known.
 
-A worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
+One code worker per change; for a fix round, continue the same worker with SendMessage. If a Sonnet worker's fix
+round fails review too, hand the change to a fresh Opus worker; §6 counts review loops from there.
+
+A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a merge
+conflict, a failed build or test), stop, change nothing more, and report the failing lines word for word. Shared md
+files are edited by quoting the exact text (§5). A merge into a shared checkout needs the lead's go first (§4).
+
+A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
 - the goal and acceptance criteria, each one observable;
 - its scope (files or modules); anything outside it: stop and report;
 - every rule from memory or the open-work lists that the task touches;
