@@ -5,8 +5,9 @@
 - **Never copy config contents into notes.** Don't record what `alpha.yaml` or ml_detector's
   `models/model_config.json` holds (key-to-`.dat` mappings, `default_models`, detector blocks, class lists) in
   md_files, actions lists, docs or memory. They change often; read the file when the value matters.
-- **Never record GPU-dependent measurements.** Model inference time, FPS and other numbers that swing with the GPU,
-  driver or load stay out of md_files, actions lists, docs and memory. Measure again when the value matters.
+- **Record GPU-dependent measurements only from real-world hardware.** Model inference time, FPS and other numbers
+  that swing with the GPU, driver or load go into md_files, actions lists, docs or memory only when measured on a
+  vehicle or the laptop, never on the dev PC or a training machine. Name the machine with the number.
 - **Use the bx aliases.** After `source <ws>/build/setup.sh` (workspace path in `WORKSPACE.md`): `bxbuild <pkg>`, `bxrun <pkg> <exe> [yaml]`,
   `bxclangformat <pkg>`. No raw `bxtool_*` paths or hand-rolled clang-format. Only on bxmw `dev_stable` without a
   sourced `setup.sh`: `python3 src/bxmw/scripts/toolkit/bxtool_*.py` from the workspace root.
