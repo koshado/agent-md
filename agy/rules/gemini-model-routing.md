@@ -11,7 +11,7 @@ trigger: always_on
 
 - **Opus equivalent → `Neon (High)`**: Judgement work (architecture/design, unknown root-cause bugs, reviews, escalations).
 - **Sonnet equivalent → `Neon (Medium)`**: Standard scoped coding and wide searches.
-- **Haiku equivalent → `Hydrogen (Medium)`**: Read-only lookups, log tallies, and scripted exact edits or commands (never writes or changes code or tests).
+- **Haiku equivalent → `Hydrogen (Medium)`**: Read-only lookups, log tallies, and noisy fixed command runs such as independent gate re-runs (never edits files, code or tests).
 
 ## Execution Rules
 1. **Avoid `XHIGH` on routine turns.** Only escalate above `Neon (High)` to `Neon (XHigh)` for unusually hard debugging or security/architecture reviews where `Neon (High)` is insufficient. Do not use `Carbon`.

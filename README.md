@@ -21,5 +21,8 @@ links to them; agents read them here.
 Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
 `CLAUDE.md` and AGY reads `AGENTS.md`.
 
+Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` unset or empty; a set value
+overrides every agent's effort or model.
+
 The orchestrator skill and the agents are kept as two copies, one per harness: their model names, tool names and
 messaging differ.
