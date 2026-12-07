@@ -28,9 +28,10 @@ re-run, review and triage; workers implement.
 ## 1. Roles
 - **User:** sets goals, decides, and runs everything `GEMINI.md` keeps for them.
 - **Lead (`/swarm` coordinator):** the only session the user talks to. Sets the swarm title, loads `swarm_pane` before
-  adding the first workers, answers what the open-work lists, docs and code already settle, brings the user only new
-  decisions (§6), checks recorded decisions, and coordinates shared-checkout moves (§4). No feature work, so its context
-  lasts.
+  adding the first workers, sets the dependency order at kickoff on multi-workstream work (which interface or schema
+  freezes first, what runs in parallel against a stub, what waits), answers what the open-work lists, docs and code
+  already settle, brings the user only new decisions (§6), checks recorded decisions, and coordinates shared-checkout
+  moves (§4). No feature work, so its context lasts.
 - **Orchestrator (`orc-<name>` in `/swarm`, or top-level session for one workstream):** owns one workstream (a repo or
   a part). Plans, works directly or through helpers/workers, runs the gate, owns review and triage, records decisions in
   its part's open-work list, and sends every user-facing item to `@coordinator` (Lead).
@@ -45,12 +46,18 @@ In `/swarm`, run `swarm(action="models")` first and pin exact model + thinking-l
 |---|---|---|---|
 | Lead (coordinator) | Neon (High) | Opus high | Session model; `swarm` `model` on fallback |
 | Orchestrator (`orc-*`) | Neon (High) | Opus high | `swarm` `add` `model` |
-| Worker (`impl-*`) | Neon (High); Neon (Medium) only with user's OK for short, well-specified jobs | Opus high / Sonnet medium | `swarm` `add` `model` (or `invoke_subagent` `pro` / `inherit`) |
+| Worker, scripted (§3) | Hydrogen (Medium) | Haiku | `swarm` `add` `model` (or `invoke_subagent` `flash`) |
+| Worker, code (§3) | Neon (Medium) | Sonnet high | `swarm` `add` `model` (outside `/swarm`, `invoke_subagent` `inherit`) |
+| Worker, judgement (§3) | Neon (High) | Opus high | `swarm` `add` `model` (or `invoke_subagent` `pro` / `inherit`) |
 | Wide search, log reading (`explore-*`) | Neon (Medium) or Hydrogen (Medium) | Sonnet medium / Haiku | `swarm` `add` `model` (or `invoke_subagent` `inherit` / `flash`) |
 | Reviewer (`review-*` / `diff-reviewer`) | Neon (High) | Opus high | `swarm` `add` `model` (or `invoke_subagent` `pro`) |
 | Reviewer, escalated | Neon (XHigh) | Opus xhigh | `swarm` `add` `model` (or user session) |
 
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
+- Trial of the scripted and mid-tier workers until 2026-12-21. After each worker job, append one row to
+  `<ws>/src/md_files/WORKER_TRIAL.md`: date, workstream, task in a few words, model, review rounds, result (merged,
+  handed to Neon High / Opus, sent to the user). On 2026-12-21 the lead sums it up for the user, who decides whether
+  the rows stay.
 - **Quota fallback:** When Gemini usage/quota runs out, switch waiting workers (or the coordinator) to their Claude
   equivalent via `swarm(action="model", name=..., model=...)` — never `kill` and `add` instead, so conversation history
   is preserved. Outside `/swarm`, notify the user to switch the UI session model.
@@ -59,21 +66,60 @@ In `/swarm`, run `swarm(action="models")` first and pin exact model + thinking-l
 - Never switch a running worker's model except for quota/capacity or user request: each model has its own prompt cache.
 
 ## 3. Do it yourself, or spawn a worker
-Spawn only for:
-- independent pieces that can run in parallel, or
-- a job whose reading or output would flood your context (a wide search, long builds, a large port).
+Do it yourself only for:
+- judgement and planning reads (interfaces, cited functions during review triage);
+- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, small config tweaks such as `alpha.yaml`,
+  and doc/comment/typo fixes);
+- one-shot edits whose target is already in context, needing no extra discovery and either no build/test or one fast
+  check with short output. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to
+  a worker.
 
-Otherwise do the work yourself. One worker per change; for a fix round, `@mention` the same worker on the board (in
-`/swarm`) or message it with `send_message` (outside `/swarm`). Always spawn a **fresh** reviewer for each review round.
+Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
+run in parallel, bulk mechanical edits, and jobs whose reading or output would flood your context (long builds, a wide
+search: `Explore`).
 
-A spawned worker/helper sees nothing of the caller's conversation (unless forked); the brief is all it knows:
+Pick the worker's model from the task; the first match wins, and when unsure take the stronger model:
+1. **Hydrogen (Medium) (fallback: Haiku):** the brief states the result exactly and leaves no choice: text replacements
+   with the old and new text given (any number of files), or a noisy fixed command sequence such as an independent gate
+   re-run (`feature` §3). Scripted workers never write or change code or tests. Run short git commands (branch switch,
+   merge) directly instead of spawning a scripted worker.
+2. **Neon (High) (fallback: Opus high):** the task has any of: a port; a design choice still open; debugging an unknown
+   root cause (narrow the cause first, then a code worker can fix it); concurrency or timing; an interface, schema or
+   message format another component reads; a multi-module change unless module boundaries are fixed in the brief;
+   vehicle-facing or safety-relevant code; a rewrite of an existing test; an acceptance criterion you can't state as an
+   observable check.
+3. **Neon (Medium) (fallback: Sonnet high):** everything else: code changes and new tests inside one module (or across
+   modules with fixed boundaries), root cause known, every acceptance criterion observable, the gate commands known.
+
+One code worker per change. For a fix round, `@mention` the same worker on the board (in `/swarm`) or message it with
+`send_message` (outside `/swarm`), passing only the triaged, confirmed BLOCKER and MAJOR findings (plus any MINOR you
+chose), telling it to fix the whole defect class and leaving out PRE_EXISTING or dropped items. If a mid-tier worker's
+fix round fails review too, hand the change to a fresh Neon (High) worker; §6 counts review loops from there. Always
+spawn a **fresh** reviewer for each review round.
+
+A scripted worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
+failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. Shared md
+files are edited by quoting the exact text (§4).
+
+A spawned code worker/helper sees nothing of the caller's conversation (unless forked); the brief is all it knows:
 - the goal and acceptance criteria, each one observable;
+- starting file paths and symbols you already located, so the worker doesn't re-search;
 - its scope (files or modules); anything outside it: stop and report;
+- the constraints the change must keep: the interfaces, schemas and message formats that stay as they are, the
+  pattern to follow, the existing module to extend (`GEMINI.md` rule 10);
+- the required test cases, edge cases and invariants the new tests must cover (don't leave test design solely to a
+  mid-tier worker); for high-risk or tricky specs, spawn a separate worker to write tests from the spec;
 - every rule from memory or the open-work lists that the task touches;
 - the exact build and test commands of the gate (`feature` §3);
 - commit each logical unit once it builds and its tests pass; don't spawn extra agents unless you are an orchestrator;
   never change an existing test's expectation;
+- stuck limit: stop after 3 failed gate runs without shrinking the failure set, or 5 failed runs total on one unit;
+  report the exact failing command, failing lines and what you tried;
 - report back to its caller by name in under 200 words: done or not, commits made, gate tally, open questions.
+
+A worker that stops as stuck gets one new brief naming the cause. If it stops again, a mid-tier worker's task goes to a
+fresh Neon (High) worker; a Neon (High) worker's goes to the user (§6). Give the reviewer the same constraints
+(`feature` §4).
 
 For a reviewer spawned via `swarm add`, include the `diff-reviewer` prompt/output contract and pass only the `feature`
 §4 inputs (never the author's opinion).

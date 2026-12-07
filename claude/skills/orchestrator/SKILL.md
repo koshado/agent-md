@@ -21,10 +21,11 @@ clear, ask. Each change follows the `feature` skill: you own its gate re-run, re
 
 ## 1. Roles
 - **User:** sets goals, decides, and runs everything CLAUDE.md keeps for them.
-- **Lead:** the only session the user reads. Answers what the open-work lists, docs and code already settle; brings
-  the user only new decisions (§6); checks the decisions the orchestrators record; coordinates moves of shared
-  checkouts (§4). No feature work, so its context lasts. A new workstream gets a start prompt from the lead, which the
-  user pastes into a new session.
+- **Lead:** the only session the user reads. On multi-workstream work, sets the dependency order at kickoff (which
+  interface or schema freezes first, what runs in parallel against a stub, what waits). Answers what the open-work
+  lists, docs and code already settle; brings the user only new decisions (§6); checks the decisions the orchestrators
+  record; coordinates moves of shared checkouts (§4). No feature work, so its context lasts. A new workstream gets a
+  start prompt from the lead, which the user pastes into a new session.
 - **Orchestrator:** one top-level session per workstream (a repo or a part). Plans, works directly or through workers,
   verifies, records decisions in its part's open-work list, sends every user-facing item to the lead.
 - **Worker:** a subagent an orchestrator spawns. Reports only to it.
@@ -53,38 +54,53 @@ ask the user anything, and the user can't step into it.
 - Never switch a running session's model: each model has its own prompt cache.
 
 ## 3. Do it yourself, or spawn a worker
-Do it yourself only when all three hold: one or two files, under about 20 changed lines, and you can write the whole
-diff now without more reading. A worker's brief costs more tokens than a change that small. Everything bigger goes to a
-worker, as do independent pieces that can run in parallel and jobs whose output would flood your context (long
-builds, a wide search: Explore).
+Do it yourself only for:
+- judgement and planning reads (interfaces, cited functions during review triage);
+- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, small config tweaks such as `alpha.yaml`,
+  and doc/comment/typo fixes);
+- one-shot edits whose target is already in context, needing no extra discovery and either no build/test or one fast
+  check with short output. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to
+  a worker.
+
+Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
+run in parallel, bulk mechanical edits, and jobs whose reading or output would flood your context (long builds, a wide
+search: `Explore`).
 
 Pick the worker's model from the task; the first match wins, and when unsure take the stronger model:
 1. **Haiku:** the brief states the result exactly and leaves no choice: text replacements with the old and new text
-   given (any number of files), or a fixed command sequence such as the gate re-run and the merge (`feature` §3, §6).
-   Haiku never writes or changes code or tests.
-2. **Opus:** the task has any of: a port; a design choice still open; concurrency or timing; an interface, schema or
-   message format another component reads; vehicle-facing or safety-relevant code; a rewrite of an existing test; an
-   acceptance criterion you can't state as an observable check.
-3. **Sonnet:** everything else: code changes and new tests inside one module, every acceptance criterion observable,
-   the gate commands known.
+   given (any number of files), or a noisy fixed command sequence such as an independent gate re-run (`feature` §3).
+   Haiku never writes or changes code or tests. Run short git commands (branch switch, merge) directly instead of
+   spawning Haiku.
+2. **Opus:** the task has any of: a port; a design choice still open; debugging an unknown root cause (narrow the cause
+   first, then Sonnet can fix it); concurrency or timing; an interface, schema or message format another component
+   reads; a multi-module change unless module boundaries are fixed in the brief; vehicle-facing or safety-relevant code;
+   a rewrite of an existing test; an acceptance criterion you can't state as an observable check.
+3. **Sonnet:** everything else: code changes and new tests inside one module (or across modules with fixed boundaries),
+   root cause known, every acceptance criterion observable, the gate commands known.
 
-One code worker per change; for a fix round, continue the same worker with SendMessage. If a Sonnet worker's fix
-round fails review too, hand the change to a fresh Opus worker; §6 counts review loops from there.
+One code worker per change. For a fix round, continue the same worker with SendMessage passing only the triaged,
+confirmed BLOCKER and MAJOR findings (plus any MINOR you chose), telling it to fix the whole defect class and leaving
+out PRE_EXISTING or dropped items. If a Sonnet worker's fix round fails review too, hand the change to a fresh Opus
+worker; §6 counts review loops from there.
 
-A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a merge
-conflict, a failed build or test), stop, change nothing more, and report the failing lines word for word. Shared md
-files are edited by quoting the exact text (§5). A merge into a shared checkout needs the lead's go first (§4).
+A Haiku worker's brief: the exact edits or commands, and: on anything the brief didn't foresee (text not found, a
+failed build or test), stop, change nothing more, and report the exit code and failing lines word for word. Shared md
+files are edited by quoting the exact text (§5).
 
 A code worker loads CLAUDE.md, but not your memory or this conversation; the brief is all else it knows:
 - the goal and acceptance criteria, each one observable;
+- starting file paths and symbols you already located, so the worker doesn't re-search;
 - its scope (files or modules); anything outside it: stop and report;
 - the constraints the change must keep: the interfaces, schemas and message formats that stay as they are, the
   pattern to follow, the existing module to extend (CLAUDE.md rule 10);
+- the required test cases, edge cases and invariants the new tests must cover (don't leave test design solely to a
+  Sonnet worker); for high-risk or tricky specs, spawn a separate worker to write tests from the spec;
 - every rule from memory or the open-work lists that the task touches;
 - the exact build and test commands of the gate (`feature` §3);
 - commit each logical unit once it builds and its tests pass; don't spawn agents; never change an existing test's
   expectation;
-- the same build or test failure three times in a row: stop and report what you tried;
+- stuck limit: stop after 3 failed gate runs without shrinking the failure set, or 5 failed runs total on one unit;
+  report the exact failing command, failing lines and what you tried;
 - report in under 200 words: done or not, commits made, gate tally, open questions.
 
 A worker that stops as stuck gets one new brief naming the cause. If it stops again, a Sonnet worker's task goes to a

@@ -30,7 +30,8 @@ Commit each logical unit once it builds and its tests pass.
    a doc's "What can break" section without the user's OK.
 4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
    shared state) or report it with the evidence. The user decides on deleting it.
-5. Whoever owns the change re-runs the gate before review; a worker's "all green" is not evidence.
+5. Whoever owns the change verifies the gate independently before review (directly or via a separate scripted worker);
+   the implementing worker's "all green" is not evidence.
 6. `git -C <repo> diff --name-status <merge-base> -- <test paths>` (test dirs and files, test registration in build
    files): any M, D or R sets `EXISTING_TESTS_MODIFIED=true`.
 
