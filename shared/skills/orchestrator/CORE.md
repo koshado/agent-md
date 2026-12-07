@@ -22,9 +22,9 @@ A repo's own agent rules also replace this skill's model, approval, git and work
 
 ## 2. Tiers, trial and cache
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
-- **Worker trial (until 2026-12-11, agent-maintained):** log each code worker and each misfired gate re-run in
-  `<ws>/src/md_files/WORKER_TRIAL.md` per its header. On or after 2026-12-11, the first lead or orchestrator session
-  sums it up for the user and proposes keeping or dropping the cheaper tiers; don't wait for the user to ask.
+- **Worker trial (until 2026-12-11, agent-maintained):** when a worker that edits files or runs the gate
+  reports (GROUND-RULES workers too), append its row to `<ws>/src/md_files/WORKER_TRIAL.md` using that file's columns.
+  On 2026-12-11 the first lead or orchestrator session sums it up for the user as that file says; don't wait to be asked.
 - Never switch a running session's or worker's model except for quota/capacity or user request: each model has its own
   prompt cache.
 
