@@ -6,6 +6,9 @@ Harness-neutral rules for the `orchestrator` skill. Map the terms below (`lead`,
 If the mode or workstream is unclear, ask. Each code change follows the `feature` skill: the orchestrator owns gate
 re-run, review and triage; workers implement.
 
+**Lead start:** before anything else, read `<ws>/src/md_files/handover/lead.md` (§7), whether or not the start prompt
+names it.
+
 ## 0. Precedence
 A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global feature-skill rule).
 
@@ -129,3 +132,8 @@ GATE: <exact commands; commit and report in under 200 words>
 - Keep your context for decisions: cut build and test output to the tally and the failing lines.
 - Hand over by the global handover rule; list open peer requests or active workers in your handover file, tell the lead
   when one runs, and stop.
+- **Lead handover file:** the lead always hands over to `<ws>/src/md_files/handover/lead.md`, never a session-named
+  file, because a new lead reads only that file. Anything a new lead should know goes in it: state, waits, open
+  decisions, running sessions and the files to read first. The new lead keeps it instead of replacing it with a pickup
+  note, and rewrites it at its own handover (overrides the global handover rule's "only what they don't hold" and
+  pickup steps).
