@@ -25,7 +25,8 @@ Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that impo
 
 Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` unset or empty; a set value
 overrides every agent's effort or model. Wire `~/.claude/settings.json` `UserPromptSubmit` and `Stop` hooks to
-`python3 "$HOME/.claude/hooks/handover_guard.py"` (AGY wires it via `agy/personal-workflow/hooks.json`).
+`[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'` (AGY
+wires it via `agy/personal-workflow/hooks.json`).
 
 The orchestrator skill shares its workflow rules in `shared/skills/orchestrator/CORE.md`; each harness keeps a thin
 `SKILL.md` wrapper for its own frontmatter, models, tools and messaging. The agents (`diff-reviewer`, `Explore`) are

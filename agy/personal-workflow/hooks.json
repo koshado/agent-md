@@ -3,14 +3,14 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python3 ./hooks/handover_guard.py",
+        "command": "[ -f ./hooks/handover_guard.py ] && python3 ./hooks/handover_guard.py || echo '{}'",
         "timeout": 5
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "python3 ./hooks/handover_guard.py",
+        "command": "[ -f ./hooks/handover_guard.py ] && python3 ./hooks/handover_guard.py || echo '{}'",
         "timeout": 5
       }
     ]
