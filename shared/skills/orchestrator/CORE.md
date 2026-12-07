@@ -7,7 +7,7 @@ If the mode or workstream is unclear, ask. Each code change follows the `feature
 re-run, review and triage; workers implement.
 
 ## 0. Precedence
-A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global workflow rule).
+A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global feature-skill rule).
 
 ## 1. Roles
 - **User:** sets goals, decides, and runs everything global rules keep for them.
