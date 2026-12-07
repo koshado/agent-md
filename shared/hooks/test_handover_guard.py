@@ -1,0 +1,277 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import handover_guard as hg
+
+
+def write_jsonl(records):
+    fd, path = tempfile.mkstemp(suffix=".jsonl")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        for r in records:
+            f.write((r if isinstance(r, str) else json.dumps(r)) + "\n")
+    return path
+
+
+def claude_usage(inp, cache_read, cache_create=0, sidechain=False, tool_name="Write", tool_path=None, extra_content=None):
+    content = [{"type": "text", "text": "ok"}]
+    if tool_path:
+        tool_input = {"file_path": tool_path}
+        if extra_content is not None:
+            tool_input["content"] = extra_content
+        content.append({"type": "tool_use", "name": tool_name, "input": tool_input})
+    return {
+        "type": "assistant",
+        "isSidechain": sidechain,
+        "message": {
+            "content": content,
+            "usage": {
+                "input_tokens": inp,
+                "cache_read_input_tokens": cache_read,
+                "cache_creation_input_tokens": cache_create,
+            },
+        },
+    }
+
+
+def agy_planner(inp, cache_read, tool_name="write_file", tool_path=None, extra_content=None):
+    rec = {"type": "PLANNER_RESPONSE", "input_tokens": inp, "cache_read_tokens": cache_read}
+    if tool_path:
+        args = {"Path": json.dumps(tool_path)}
+        if extra_content is not None:
+            args["Content"] = extra_content
+        rec["tool_calls"] = [{"name": tool_name, "args": args}]
+    return rec
+
+
+class HandoverGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.paths = []
+
+    def tearDown(self):
+        for p in self.paths:
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def make_log(self, records):
+        p = write_jsonl(records)
+        self.paths.append(p)
+        return p
+
+    def test_claude_below_soft_is_silent(self):
+        p = self.make_log([claude_usage(1000, 398000)])
+        self.assertEqual(hg.evaluate({"hook_event_name": "UserPromptSubmit", "transcript_path": p}), {})
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False}), {})
+
+    def test_claude_soft_reminds_with_cache_creation_and_stop_allows(self):
+        p = self.make_log([claude_usage(1000, 450000, 1500)])
+        out = hg.evaluate({"hook_event_name": "UserPromptSubmit", "transcript_path": p})
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("452K", ctx)
+        self.assertIn("natural break", ctx)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False}), {})
+
+    def test_hard_limit_message_on_prompt_events(self):
+        p_claude = self.make_log([claude_usage(1000, 610000)])
+        out_c = hg.evaluate({"hook_event_name": "UserPromptSubmit", "transcript_path": p_claude})
+        self.assertIn("past 600K limit", out_c["hookSpecificOutput"]["additionalContext"])
+
+        p_agy = self.make_log([agy_planner(5000, 610000), {"type": "USER_INPUT"}])
+        out_a = hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_agy})
+        self.assertIn("past 600K limit", out_a["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_claude_hard_blocks_stop_unless_active_or_handed_over(self):
+        p = self.make_log([claude_usage(1000, 605000)])
+        out = hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False})
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("606K", out["reason"])
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": True}), {})
+
+        for tool_name in ("Write", "Edit"):
+            p2 = self.make_log([
+                claude_usage(1000, 605000, tool_name=tool_name, tool_path="/mnt/hdd/zmq_ws/src/md_files/handover/vision.md"),
+                claude_usage(500, 607000),
+            ])
+            self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": p2, "stop_hook_active": False}), {})
+
+    def test_non_handover_writes_and_sidechain_do_not_silence_guard(self):
+        p_claude = self.make_log([
+            claude_usage(1000, 90000, tool_path="/mnt/hdd/zmq_ws/src/md_files/handover/vision.md"),
+            claude_usage(
+                1000,
+                610000,
+                tool_name="Edit",
+                tool_path="/mnt/hdd/agent-md/CLAUDE.md",
+                extra_content="write to md_files/handover/<session>.md",
+            ),
+            claude_usage(
+                100,
+                50000,
+                sidechain=True,
+                tool_path="/mnt/hdd/zmq_ws/src/md_files/handover/sub.md",
+            ),
+        ])
+        out_c = hg.evaluate({"hook_event_name": "Stop", "transcript_path": p_claude, "stop_hook_active": False})
+        self.assertEqual(out_c["decision"], "block")
+        self.assertIn("611K", out_c["reason"])
+
+        p_agy = self.make_log([
+            agy_planner(
+                5000,
+                610000,
+                tool_name="edit_file",
+                tool_path="/mnt/hdd/agent-md/CLAUDE.md",
+                extra_content="mentions md_files/handover/ in body",
+            ),
+        ])
+        out_a = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p_agy,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out_a["decision"], "continue")
+
+    def test_shell_writes_silence_guard_and_shell_reads_do_not(self):
+        handover = "/mnt/hdd/zmq_ws/src/md_files/handover/vision.md"
+        stop = {"hook_event_name": "Stop", "stop_hook_active": False}
+        agy_stop = {"hookEventName": "Stop", "continuationActive": False, "terminationReason": "NO_TOOL_CALL"}
+
+        def claude_shell(cmd):
+            rec = claude_usage(1000, 605000)
+            rec["message"]["content"].append({"type": "tool_use", "name": "Bash", "input": {"command": cmd}})
+            return rec
+
+        def agy_shell(cmd):
+            rec = agy_planner(5000, 605000)
+            rec["tool_calls"] = [{"name": "run_command", "args": {"CommandLine": cmd}}]
+            return rec
+
+        writes = (
+            "cat > %s <<'EOF'" % handover,
+            "cat <<'EOF' > \"%s\"" % handover,
+            "printf x | tee -a %s" % handover,
+        )
+        for cmd in writes:
+            p = self.make_log([claude_shell(cmd), claude_usage(500, 607000)])
+            self.assertEqual(hg.evaluate(dict(stop, transcript_path=p)), {}, cmd)
+            p = self.make_log([agy_shell(cmd), agy_planner(1000, 607000)])
+            self.assertEqual(hg.evaluate(dict(agy_stop, transcriptPath=p)), {}, cmd)
+
+        reads = ("cat %s" % handover, "ls /mnt/hdd/zmq_ws/src/md_files/handover/ 2>/dev/null")
+        for cmd in reads:
+            p = self.make_log([claude_shell(cmd), claude_usage(500, 607000)])
+            self.assertEqual(hg.evaluate(dict(stop, transcript_path=p))["decision"], "block", cmd)
+            p = self.make_log([agy_shell(cmd), agy_planner(1000, 607000)])
+            self.assertEqual(hg.evaluate(dict(agy_stop, transcriptPath=p))["decision"], "continue", cmd)
+
+    def test_agy_preinvocation_fires_only_on_user_input(self):
+        p_tool = self.make_log([agy_planner(5000, 420000), {"type": "GENERIC"}])
+        self.assertEqual(hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_tool}), {})
+
+        p_user = self.make_log([agy_planner(5000, 420000), {"type": "USER_INPUT"}])
+        out = hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user})
+        self.assertIn("425K", out["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_agy_stop_guards_continuation_reason_and_handover(self):
+        p = self.make_log([agy_planner(5000, 610000)])
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("615K", out["reason"])
+
+        self.assertEqual(hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": True,
+            "terminationReason": "NO_TOOL_CALL",
+        }), {})
+        self.assertEqual(hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+            "terminationReason": "USER_CANCELED",
+        }), {})
+        self.assertEqual(hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+        }), {})
+
+        for tool_name in ("write_file", "edit_file"):
+            p2 = self.make_log([
+                agy_planner(2000, 608000, tool_name=tool_name, tool_path="/mnt/hdd/zmq_ws/src/md_files/handover/lead.md"),
+                {"type": "GENERIC"},
+                agy_planner(1000, 611000),
+            ])
+            self.assertEqual(hg.evaluate({
+                "hookEventName": "Stop",
+                "transcriptPath": p2,
+                "continuationActive": False,
+                "terminationReason": "NO_TOOL_CALL",
+            }), {})
+
+    def test_fail_open_on_missing_corrupt_and_unknown_inputs(self):
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop"}), {})
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": "/nonexistent/path.jsonl"}), {})
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": ["bad"]}), {})
+        self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": 0}), {})
+
+        p = self.make_log([
+            "{broken-json",
+            ["not-a-dict"],
+            {"type": "assistant", "message": "not-a-dict"},
+            {"type": "PLANNER_RESPONSE", "input_tokens": "bad", "tool_calls": "bad"},
+            claude_usage(1000, 610000),
+        ])
+        self.assertEqual(hg.evaluate({"hook_event_name": "PreToolUse", "transcript_path": p}), {})
+        out = hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False})
+        self.assertEqual(out["decision"], "block")
+
+    def test_cli_roundtrip_emits_json_even_on_noop(self):
+        script = os.path.join(os.path.dirname(__file__), "handover_guard.py")
+        p = self.make_log([claude_usage(1000, 605000)])
+        proc = subprocess.run(
+            [sys.executable, script],
+            input=json.dumps({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False}),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout)["decision"], "block")
+
+        for raw_in in ("not-json", "[]", json.dumps({"hookEventName": "Stop", "transcriptPath": p, "continuationActive": True})):
+            res = subprocess.run(
+                [sys.executable, script],
+                input=raw_in,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res.stdout), {})
+
+    def test_chunk_boundary_tail_scan(self):
+        filler = [{"type": "GENERIC", "content": "x" * 10000} for _ in range(40)]
+        p = self.make_log([agy_planner(5000, 610000)] + filler)
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out["decision"], "continue")
+
+
+if __name__ == "__main__":
+    unittest.main()
