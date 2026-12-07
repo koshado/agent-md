@@ -7,8 +7,9 @@ If the mode or workstream is unclear, ask. Each code change follows the `feature
 re-run, review and triage; workers implement.
 
 **Lead start:** before anything else, read `<ws>/src/md_files/handover/lead.md` (§7), whether or not the start prompt
-names it. Then give the user, in your first reply, one ready-to-paste start prompt per session its `## Sessions` list
-names (one code block each), before any other work.
+names it. In your first reply, ask the user the open decisions tagged "blocks <session>". Once those are answered (or
+at once if there are none), give one ready-to-paste start prompt (one code block each) per `## Sessions` entry that
+the answers still leave needed, then list the "before <step>" decisions; no other work before that.
 
 ## 0. Precedence
 A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global feature-skill rule).
@@ -141,3 +142,5 @@ GATE: <exact commands; commit and report in under 200 words>
 - Its `## Sessions` list names each orchestrator session the next lead needs, one line each: the workstream, its
   handover file or `actions/` section, and what it does next. A start prompt is the skill invocation for that
   workstream plus "read <that file> first".
+- Each open decision in it carries one tag: "blocks <session>" when the answer changes whether that session runs, what
+  it reads or what it does first; otherwise "before <step>", naming the step that waits for it.
