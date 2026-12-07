@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import sys
 
 SOFT_LIMIT = 400000
 HARD_LIMIT = 600000
 CHUNK_SIZE = 262144
 HANDOVER_MARKER = "md_files/handover/"
-WRITE_TOOLS = frozenset(("Write", "Edit", "write_file", "edit_file"))
+WRITE_TOOLS = ("Write", "Edit", "write_file", "edit_file")
+SHELL_TOOLS = ("Bash", "run_command")
 PATH_KEYS = ("file_path", "path", "Path", "TargetFile")
+CMD_KEYS = ("command", "CommandLine")
+SHELL_WRITE_RE = re.compile(r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\\\"']*[^\s\\\"']*md_files/handover/")
 
 
 def to_int(val):
@@ -49,21 +53,23 @@ def extract_tokens(obj):
         msg = obj.get("message")
         usage = msg.get("usage") if isinstance(msg, dict) else None
         if isinstance(usage, dict):
-            return (
-                (to_int(usage.get("input_tokens")) or 0)
-                + (to_int(usage.get("cache_read_input_tokens")) or 0)
-                + (to_int(usage.get("cache_creation_input_tokens")) or 0)
+            vals = (
+                to_int(usage.get("input_tokens")),
+                to_int(usage.get("cache_read_input_tokens")),
+                to_int(usage.get("cache_creation_input_tokens")),
             )
+            if any(v is not None for v in vals):
+                return sum(v or 0 for v in vals)
     return None
 
 
-def targets_handover(mapping):
+def is_handover_write_call(name, mapping):
     if not isinstance(mapping, dict):
         return False
-    for key in PATH_KEYS:
-        val = mapping.get(key)
-        if isinstance(val, str) and HANDOVER_MARKER in val:
-            return True
+    if name in WRITE_TOOLS:
+        return any(isinstance(mapping.get(k), str) and HANDOVER_MARKER in mapping.get(k) for k in PATH_KEYS)
+    if name in SHELL_TOOLS:
+        return any(isinstance(mapping.get(k), str) and SHELL_WRITE_RE.search(mapping.get(k)) for k in CMD_KEYS)
     return False
 
 
@@ -73,11 +79,7 @@ def wrote_handover(obj):
         calls = obj.get("tool_calls")
         if isinstance(calls, list):
             for tc in calls:
-                if (
-                    isinstance(tc, dict)
-                    and tc.get("name") in WRITE_TOOLS
-                    and targets_handover(tc.get("args"))
-                ):
+                if isinstance(tc, dict) and is_handover_write_call(tc.get("name"), tc.get("args")):
                     return True
     if t == "assistant" and not obj.get("isSidechain"):
         msg = obj.get("message")
@@ -87,8 +89,7 @@ def wrote_handover(obj):
                 if (
                     isinstance(block, dict)
                     and block.get("type") == "tool_use"
-                    and block.get("name") in WRITE_TOOLS
-                    and targets_handover(block.get("input"))
+                    and is_handover_write_call(block.get("name"), block.get("input"))
                 ):
                     return True
     return False
