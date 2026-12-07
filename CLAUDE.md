@@ -42,8 +42,10 @@
 
 ## Workflow
 12. **Code changes follow the `feature` skill:** you branch, commit, get the change reviewed and merge it back
-    yourself, and bring me only what needs my decision or attention. A repo with its own agent rules follows them,
-    unless I say to use ours for the task.
+    yourself, and bring me only what needs my decision or attention. Mechanical text fixes that don't change behaviour
+    or a settled decision (rewordings, stale comments or docs after a decision, wrong line numbers, broken grep/text
+    checks in plans) don't need my OK (except a feature doc's "What can break" section): fix them and note them
+    briefly. A repo with its own agent rules follows them, unless I say to use ours for the task.
 13. **Commit messages:** Conventional Commits `type(scope): subject`, scope naming the component when it applies;
     subject ≤50 chars including the prefix, imperative, lowercase after the prefix, no trailing period; a body (after
     a blank line, wrapped ~72, what and why) only when the commit needs one. No AI attribution (`Co-Authored-By`,
