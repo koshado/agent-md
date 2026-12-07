@@ -26,7 +26,8 @@
    before going idle above ~150K (I signal a break, or the work waits over an hour): update the open-work lists
    (`<ws>/src/md_files/actions/`), write `<ws>/src/md_files/handover/<session>.md` with only what they don't hold
    (branch, uncommitted work, waits, half-done work, files to read first), and stop. A new session whose start prompt
-   names a handover file moves it into the md files it belongs in and flags the file for the user to delete. Context
+   names a handover file moves it into the md files it belongs in, overwrites it with a one-line
+   `"Picked up <date>; safe to delete."` note, and flags the file for the user to delete. Context
    size: the input and cache tokens of the last request in the session's transcript (enforced by `handover_guard.py`
    at 400K soft / 600K hard).
 
