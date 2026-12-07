@@ -31,7 +31,7 @@ A repo's own agent rules also replace this skill's model, approval, git and work
 ## 3. Do it yourself, or spawn a worker
 Do it yourself only for:
 - judgement and planning reads (interfaces, cited functions during review triage);
-- state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, a single config value, and
+- state and coordination edits (`actions/`, `handover/`, `WORKER_TRIAL.md`, a single config value, and
   doc/comment/typo fixes);
 - one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
   extra discovery and either no build/test or one fast check with short output. Direct edits to logic, config or tests
@@ -103,7 +103,7 @@ GATE: <exact commands; commit and report in under 200 words>
   go so it can warn affected sessions).
 - One writer per checkout. Two parallel writers in one repo need a second checkout the build tooling can build; the user
   sets it up (unless the harness supports an isolated working copy the build accepts).
-- Shared md files (`HANDOVER.md`, `actions/`) change under you: edit them by quoting the exact text to replace, never by
+- Shared md files (`actions/`) change under you: edit them by quoting the exact text to replace, never by
   line numbers (`sed -i 'N,Md'`), which hit whatever another session has shifted onto those lines.
 
 ## 5. Between orchestrators
@@ -127,5 +127,5 @@ GATE: <exact commands; commit and report in under 200 words>
 
 ## 7. Context and handover
 - Keep your context for decisions: cut build and test output to the tally and the failing lines.
-- Hand over by the global handover rule; list open peer requests or active workers in your section, tell the lead when
-  one runs, and stop.
+- Hand over by the global handover rule; list open peer requests or active workers in your handover file, tell the lead
+  when one runs, and stop.
