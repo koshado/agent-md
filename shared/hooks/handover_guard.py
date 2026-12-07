@@ -8,6 +8,16 @@ HARD_LIMIT = 600000
 CHUNK_SIZE = 262144
 HANDOVER_MARKER = "md_files/handover/"
 WRITE_TOOLS = frozenset(("Write", "Edit", "write_file", "edit_file"))
+PATH_KEYS = ("file_path", "path", "Path", "TargetFile")
+
+
+def to_int(val):
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def read_tail_lines(path):
@@ -32,35 +42,53 @@ def read_tail_lines(path):
 def extract_tokens(obj):
     t = obj.get("type")
     if t == "PLANNER_RESPONSE":
-        inp = obj.get("input_tokens")
-        if isinstance(inp, int):
-            return inp + int(obj.get("cache_read_tokens") or 0)
+        inp = to_int(obj.get("input_tokens"))
+        if inp is not None:
+            return inp + (to_int(obj.get("cache_read_tokens")) or 0)
     if t == "assistant" and not obj.get("isSidechain"):
-        usage = (obj.get("message") or {}).get("usage")
+        msg = obj.get("message")
+        usage = msg.get("usage") if isinstance(msg, dict) else None
         if isinstance(usage, dict):
             return (
-                int(usage.get("input_tokens") or 0)
-                + int(usage.get("cache_read_input_tokens") or 0)
-                + int(usage.get("cache_creation_input_tokens") or 0)
+                (to_int(usage.get("input_tokens")) or 0)
+                + (to_int(usage.get("cache_read_input_tokens")) or 0)
+                + (to_int(usage.get("cache_creation_input_tokens")) or 0)
             )
     return None
+
+
+def targets_handover(mapping):
+    if not isinstance(mapping, dict):
+        return False
+    for key in PATH_KEYS:
+        val = mapping.get(key)
+        if isinstance(val, str) and HANDOVER_MARKER in val:
+            return True
+    return False
 
 
 def wrote_handover(obj):
     t = obj.get("type")
     if t == "PLANNER_RESPONSE":
-        for tc in obj.get("tool_calls") or ():
-            if tc.get("name") in WRITE_TOOLS and HANDOVER_MARKER in str(tc.get("args") or ""):
-                return True
+        calls = obj.get("tool_calls")
+        if isinstance(calls, list):
+            for tc in calls:
+                if (
+                    isinstance(tc, dict)
+                    and tc.get("name") in WRITE_TOOLS
+                    and targets_handover(tc.get("args"))
+                ):
+                    return True
     if t == "assistant" and not obj.get("isSidechain"):
-        content = (obj.get("message") or {}).get("content")
+        msg = obj.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
         if isinstance(content, list):
             for block in content:
                 if (
                     isinstance(block, dict)
                     and block.get("type") == "tool_use"
                     and block.get("name") in WRITE_TOOLS
-                    and HANDOVER_MARKER in str(block.get("input") or "")
+                    and targets_handover(block.get("input"))
                 ):
                     return True
     return False
@@ -70,25 +98,28 @@ def inspect_transcript(path):
     last_type = None
     tokens = None
     handed_over = False
-    for raw in read_tail_lines(path):
-        try:
-            obj = json.loads(raw.decode("utf-8", "replace"))
-        except ValueError:
-            continue
-        if not isinstance(obj, dict):
-            continue
-        if last_type is None:
-            last_type = obj.get("type")
-        tok = extract_tokens(obj)
-        if tok is not None:
-            if tokens is None:
-                tokens = tok
-            if tok < SOFT_LIMIT:
-                break
-        if wrote_handover(obj):
-            handed_over = True
-            if tokens is not None:
-                break
+    try:
+        for raw in read_tail_lines(path):
+            try:
+                obj = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if last_type is None:
+                last_type = obj.get("type")
+            tok = extract_tokens(obj)
+            if tok is not None:
+                if tokens is None:
+                    tokens = tok
+                if tok < SOFT_LIMIT:
+                    break
+            if wrote_handover(obj):
+                handed_over = True
+                if tokens is not None:
+                    break
+    except OSError:
+        return 0, None, False
     return tokens or 0, last_type, handed_over
 
 
@@ -96,13 +127,12 @@ def evaluate(payload):
     is_agy = "hookEventName" in payload
     event = payload.get("hookEventName") or payload.get("hook_event_name") or ""
     path = payload.get("transcriptPath") or payload.get("transcript_path") or ""
-    if not path or not os.path.isfile(path):
+    if not isinstance(path, str) or not path or not os.path.isfile(path):
         return {}
     if event == "Stop":
         if payload.get("stop_hook_active") or payload.get("continuationActive"):
             return {}
-        reason = payload.get("terminationReason")
-        if is_agy and reason and reason != "NO_TOOL_CALL":
+        if is_agy and payload.get("terminationReason") != "NO_TOOL_CALL":
             return {}
     elif event not in ("UserPromptSubmit", "PreInvocation"):
         return {}
@@ -141,8 +171,7 @@ def main():
     except ValueError:
         payload = {}
     out = evaluate(payload) if isinstance(payload, dict) else {}
-    if out:
-        sys.stdout.write(json.dumps(out))
+    sys.stdout.write(json.dumps(out))
 
 
 if __name__ == "__main__":
