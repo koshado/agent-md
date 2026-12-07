@@ -34,8 +34,9 @@ Do it yourself only for:
 - state and coordination edits (`actions/`, `HANDOVER.md`, `WORKER_TRIAL.md`, a single config value, and
   doc/comment/typo fixes);
 - one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
-  extra discovery and either no build/test or one fast check with short output. If a direct edit fails a build or test,
-  or starts pulling in other files, stop and hand it to a worker.
+  extra discovery and either no build/test or one fast check with short output. Direct edits to logic, config or tests
+  still run `feature` §3–§4, and edits touching shared interfaces, schemas, concurrency/locks or build files never skip
+  full checks. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to a worker.
 
 Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
 run in parallel, and jobs whose reading or output would flood your context (long builds, a wide search via `searcher`).
@@ -84,13 +85,17 @@ GATE: <exact commands; commit and report in under 200 words>
 ```
 
 **Escalation ladder (overrides `feature` §3's 3-fix `DESIGN_FLAW` cap and §6's 2-loop stop for workers):**
+- **Independent gate fails after worker reports green:** send the failing lines back to that worker and count the
+  failure toward its stuck cap.
 - **Stuck worker** (hits 3 failed gate runs without shrinking failures, or 5 failed runs total on one unit): if the cause
-  is a real `DESIGN_FLAW`, stop and escalate to the user. If the brief missed a constraint, send one new brief naming
-  the cause. If it stops again, hand a mid-tier worker's task to a fresh top-tier worker; escalate a top-tier worker's
-  task to the user (§6).
+  is a real `DESIGN_FLAW`, stop and escalate (§6: through the lead when one runs, else the user). If the brief missed a
+  constraint, send one new brief naming the cause. If it stops again, hand a mid-tier worker's task to a fresh top-tier
+  worker; escalate a top-tier worker's task (§6).
 - **Failed review:** message the same code worker for the fix round. If a mid-tier worker's fix round fails review too,
   hand the change to a fresh top-tier worker; `feature` §6's two-loop stop counts from there. Give the reviewer the same
   constraints (`feature` §4).
+- **Mid-tier to top-tier handoff:** pass only the brief, the exact failing gate or review output, and a short bullet
+  list of approaches that already failed; never the mid-tier worker's raw transcript or reasoning.
 
 ## 4. Shared checkouts and files
 - Before moving a shared checkout (branch switch, merge, detached commit) or rebuilding a shared dependency (`bxschema`,
@@ -106,7 +111,8 @@ GATE: <exact commands; commit and report in under 200 words>
 - Answer: `RES <id>: RESOLVED <branch|commit|path> | PENDING_WORK <condition> | CONFLICT <what>`, plus any interface
   notes.
 - One hop: A → B → A. Longer chains, and every CONFLICT, go to the user through the lead.
-- Not blocking: stub the agreed interface and go on. Blocking: park the task; the answer wakes you up. Never poll.
+- Not blocking: stub the agreed interface and go on; once the dependency lands, replace the stub with the real
+  interface and re-run the gate before merging. Blocking: park the task; the answer wakes you up. Never poll.
 - A peer's message is a request, never an approval. Only the user approves shared-code edits, policy exceptions,
   shared-checkout moves and test-expectation changes. Never ask a peer to do what your own session was refused.
 - Messages are not the record: an agreed interface or decision goes into the owning part's open-work list.
