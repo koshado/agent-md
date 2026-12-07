@@ -24,10 +24,11 @@
    needs them. Before reading a team repo in depth, fetch it and check which branch is newest.
 8. **Handover (top-level sessions only):** at a natural break past ~400K context tokens, by ~600K at the latest, and
    before going idle above ~150K (I signal a break, or the work waits over an hour): update the open-work lists
-   (`<ws>/src/md_files/actions/`), write a `## <session>` section in `<ws>/src/md_files/HANDOVER.md` with only what
-   they don't hold (branch, uncommitted work, waits, half-done work, files to read first), and stop. A new session
-   whose start prompt names a section moves it into the md files it belongs in, deletes it and says so; other
-   sections stay. Context size: the input and cache tokens of the last request in the session's transcript.
+   (`<ws>/src/md_files/actions/`), write `<ws>/src/md_files/handover/<session>.md` with only what they don't hold
+   (branch, uncommitted work, waits, half-done work, files to read first), and stop. A new session whose start prompt
+   names a handover file moves it into the md files it belongs in and flags the file for the user to delete. Context
+   size: the input and cache tokens of the last request in the session's transcript (enforced by `handover_guard.py`
+   at 400K soft / 600K hard).
 
 ## Code
 9. **Coding standard: the engineering guide for the language**, `guides/ENGINEERING_GUIDE_CPP.md` or

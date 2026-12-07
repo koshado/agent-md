@@ -9,9 +9,10 @@ symlink at the path it expects.
 | `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` and `agy/personal-workflow/skills/<name>` |
 | `shared/skills/orchestrator/CORE.md` | `claude/skills/orchestrator/CORE.md` and `agy/personal-workflow/skills/orchestrator/CORE.md` |
 | `shared/skills/socratic-tutor` | `~/.claude/skills/socratic-tutor` and `~/.gemini/config/skills/socratic-tutor` |
+| `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
-| `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents) | `~/.gemini/config/plugins/personal-workflow` |
+| `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/rules/` | `~/.gemini/config/rules` |
 | `workspaces/zmq_ws/AGENTS.md` | `<zmq_ws>/src/AGENTS.md` |
 | `workspaces/ros_ws/AGENTS.md` | `<ros_ws>/src/AGENTS.md` |
@@ -23,7 +24,8 @@ Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that impo
 `CLAUDE.md` and AGY reads `AGENTS.md`.
 
 Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` unset or empty; a set value
-overrides every agent's effort or model.
+overrides every agent's effort or model. Wire `~/.claude/settings.json` `UserPromptSubmit` and `Stop` hooks to
+`python3 "$HOME/.claude/hooks/handover_guard.py"` (AGY wires it via `agy/personal-workflow/hooks.json`).
 
 The orchestrator skill shares its workflow rules in `shared/skills/orchestrator/CORE.md`; each harness keeps a thin
 `SKILL.md` wrapper for its own frontmatter, models, tools and messaging. The agents (`diff-reviewer`, `Explore`) are
