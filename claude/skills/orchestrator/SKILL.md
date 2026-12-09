@@ -18,10 +18,10 @@ ladder, peer protocol and escalation rules.
 | `CORE.md` term | Claude Code equivalent |
 |---|---|
 | `global rules` | `CLAUDE.md` |
-| `lead` / `orchestrator` | Top-level session, Opus 5.5 high (session settings); `lead` if user passed `lead`, else named workstream |
-| `command-tier` | `Agent` with `model: "haiku"` (Haiku 5.5) |
-| `mid-tier` | `Agent` with `model: "sonnet"`, `effort: "high"` (Sonnet 5.5 high); must be a fresh agent (forks inherit the parent's model and ignore `model: "sonnet"`) |
-| `top-tier` | `Agent` with inherited model (Opus 5.5 high) |
+| `lead` / `orchestrator` | Top-level session, Opus at high effort (session settings); `lead` if user passed `lead`, else named workstream |
+| `command-tier` | `Agent` with `model: "haiku"` |
+| `mid-tier` | `Agent` with `model: "sonnet"`, `effort: "high"`; must be a fresh agent (forks inherit the parent's model and ignore `model: "sonnet"`) |
+| `top-tier` | `Agent` with inherited model |
 | `searcher` | `Explore` subagent (model/effort set in `~/.claude/agents/Explore.md`) |
 | `reviewer` | `diff-reviewer` subagent (default set in `~/.claude/agents/diff-reviewer.md`; escalated: `effort: "xhigh"`) |
 | `message peer` / `continue worker` | `SendMessage` (peer session name from `ListAgents`; a name can lag `/rename`) |
