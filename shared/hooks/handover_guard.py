@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import json
 import os
 import re
@@ -63,8 +64,9 @@ def extract_tokens(obj):
     t = obj.get("type")
     if t == "PLANNER_RESPONSE":
         inp = to_int(obj.get("input_tokens"))
-        if inp is not None:
-            return inp + (to_int(obj.get("cache_read_tokens")) or 0)
+        total = (inp or 0) + (to_int(obj.get("cache_read_tokens")) or 0)
+        if inp is not None and total > 0:
+            return total
     if t == "assistant" and not obj.get("isSidechain"):
         msg = obj.get("message")
         usage = msg.get("usage") if isinstance(msg, dict) else None
@@ -74,8 +76,9 @@ def extract_tokens(obj):
                 to_int(usage.get("cache_read_input_tokens")),
                 to_int(usage.get("cache_creation_input_tokens")),
             )
-            if any(v is not None for v in vals):
-                return sum(v or 0 for v in vals)
+            total = sum(v or 0 for v in vals)
+            if total > 0:  # stand-in replies (model "<synthetic>", e.g. usage-limit notices) record 0 tokens
+                return total
     return None
 
 
@@ -130,7 +133,7 @@ def inspect_transcript(path):
             if tok is not None:
                 if tokens is None:
                     tokens = tok
-                    last_reply = parse_epoch(obj.get("timestamp"))
+                    last_reply = parse_epoch(obj.get("timestamp") or obj.get("created_at"))
                 if tok < SOFT_LIMIT:
                     break
             if wrote_handover(obj):
@@ -142,11 +145,12 @@ def inspect_transcript(path):
     return tokens or 0, last_type, last_reply, handed_over
 
 
-def idle_block(path, tokens, last_reply, now, state_dir):
-    """Block the first prompt after the cache expired on a big session; a re-send passes."""
+def idle_block(path, tokens, last_reply, now, state_dir, is_agy):
+    """Block message for the first prompt after the cache expired on a big session; a re-send passes."""
     if tokens < IDLE_TOKENS or last_reply is None or now - last_reply < IDLE_SECONDS:
         return None
-    marker = os.path.join(state_dir, os.path.basename(path) + ".idle")
+    # AGY transcript chunks share file names across sessions, so key the marker on the full path
+    marker = os.path.join(state_dir, hashlib.sha1(path.encode("utf-8")).hexdigest() + ".idle")
     stamp = repr(last_reply)
     try:
         with open(marker, encoding="utf-8") as f:
@@ -160,13 +164,12 @@ def idle_block(path, tokens, last_reply, now, state_dir):
             f.write(stamp)
     except OSError:
         return None  # without the marker a re-send could never pass
-    msg = (
-        "Idle %.1f h at %dK tokens: the prompt cache has expired, so this message would re-send the whole context "
-        "(about $%.1f at API prices). Start a fresh session instead (/orchestrator lead or the workstream's start "
-        "prompt), or send the message again to resume here."
-        % ((now - last_reply) / 3600, tokens // 1000, tokens * CACHE_WRITE_USD_PER_M / 1e6)
+    cost = "" if is_agy else " (about $%.1f at API prices)" % (tokens * CACHE_WRITE_USD_PER_M / 1e6)
+    return (
+        "Idle %.1f h at %dK tokens: the prompt cache has likely expired, so this message would re-send the whole "
+        "context%s. Start a fresh session instead (the lead or the workstream's start prompt), or send the message "
+        "again to resume here." % ((now - last_reply) / 3600, tokens // 1000, cost)
     )
-    return {"decision": "block", "reason": msg}
 
 
 def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
@@ -183,10 +186,12 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
     elif event not in ("UserPromptSubmit", "PreInvocation"):
         return {}
     tokens, last_type, last_reply, handed_over = inspect_transcript(path)
-    if event == "UserPromptSubmit" and not is_agy:
-        blocked = idle_block(path, tokens, last_reply, time.time() if now is None else now, state_dir)
-        if blocked:
-            return blocked
+    if event != "Stop" and (not is_agy or last_type == "USER_INPUT"):
+        msg = idle_block(path, tokens, last_reply, time.time() if now is None else now, state_dir, is_agy)
+        if msg and is_agy:
+            return {"injectSteps": [{"errorMessage": {"userMessage": msg}}], "terminationBehavior": "terminate"}
+        if msg:
+            return {"decision": "block", "reason": msg}
     if handed_over or tokens < SOFT_LIMIT:
         return {}
     k = tokens // 1000

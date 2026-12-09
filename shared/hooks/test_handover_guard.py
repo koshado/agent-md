@@ -258,6 +258,63 @@ class HandoverGuardTests(unittest.TestCase):
         p_fresh = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
         self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p_fresh), now=reply + 2 * 3600, state_dir=blocker), {})
 
+    def test_agy_idle_terminates_first_prompt_and_resend_passes(self):
+        reply = agy_planner(5000, 295000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        now = hg.parse_epoch("2026-12-09T08:00:00Z")
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        dirs = [tempfile.mkdtemp(), tempfile.mkdtemp()]
+        paths = []
+        for d in dirs:
+            self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+            path = os.path.join(d, "00000004.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps(reply) + "\n" + json.dumps({"type": "USER_INPUT"}) + "\n")
+            paths.append(path)
+
+        def prompt(path):
+            return hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": path}, now=now, state_dir=state)
+
+        out = prompt(paths[0])
+        self.assertEqual(out["terminationBehavior"], "terminate")
+        msg = out["injectSteps"][0]["errorMessage"]["userMessage"]
+        self.assertIn("Idle 2.0 h at 300K", msg)
+        self.assertNotIn("$", msg)
+        self.assertEqual(prompt(paths[0]), {})
+        self.assertEqual(prompt(paths[1])["terminationBehavior"], "terminate")
+
+        tool_step = self.make_log([reply, {"type": "GENERIC"}])
+        self.assertEqual(hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": tool_step}, now=now, state_dir=state), {})
+
+    def test_zero_token_stand_in_reply_does_not_hide_session_size(self):
+        stand_in = claude_usage(0, 0)
+        stand_in["message"]["model"] = "<synthetic>"
+        p = self.make_log([claude_usage(1000, 605000), stand_in])
+        out = hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False})
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("606K", out["reason"])
+
+        real = claude_usage(1000, 299000)
+        real["timestamp"] = "2026-12-09T06:00:00.000Z"
+        stand_in["timestamp"] = "2026-12-09T07:59:00.000Z"
+        p_idle = self.make_log([real, stand_in])
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        now = hg.parse_epoch("2026-12-09T08:00:00.000Z")
+        out = hg.evaluate({"hook_event_name": "UserPromptSubmit", "transcript_path": p_idle}, now=now, state_dir=state)
+        self.assertIn("Idle 2.0 h at 300K", out["reason"])
+
+        p_agy = self.make_log([agy_planner(5000, 610000), agy_planner(0, 0)])
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p_agy,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("615K", out["reason"])
+
     def test_fail_open_on_missing_corrupt_and_unknown_inputs(self):
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop"}), {})
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": "/nonexistent/path.jsonl"}), {})
