@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -228,6 +229,7 @@ class HandoverGuardTests(unittest.TestCase):
 
         reply = hg.parse_epoch("2026-12-09T06:00:00.000Z")
         state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
         prompt = {"hook_event_name": "UserPromptSubmit"}
         p = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
 
@@ -244,6 +246,7 @@ class HandoverGuardTests(unittest.TestCase):
         quiet = (
             (self.make_log([stamped(140000, "2026-12-09T06:00:00.000Z")]), "UserPromptSubmit", reply + 2 * 3600),
             (self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")]), "UserPromptSubmit", reply + 50 * 60),
+            (self.make_log([stamped(299000, "not-a-time")]), "UserPromptSubmit", reply + 2 * 3600),
             (self.make_log([claude_usage(1000, 299000)]), "UserPromptSubmit", reply + 2 * 3600),
             (self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")]), "Stop", reply + 2 * 3600),
         )
