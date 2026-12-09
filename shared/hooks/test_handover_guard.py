@@ -367,6 +367,157 @@ class HandoverGuardTests(unittest.TestCase):
         })
         self.assertEqual(out["decision"], "continue")
 
+    def test_agy_idle_marker_survives_chunk_rollover_with_conversation_id(self):
+        reply = agy_planner(5000, 295000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        now = hg.parse_epoch("2026-12-09T08:00:00Z")
+        state = tempfile.mkdtemp()
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+
+        chunk_a = os.path.join(work, "00000004.jsonl")
+        chunk_b = os.path.join(work, "00000005.jsonl")
+        content = json.dumps(reply) + "\n" + json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT"}) + "\n"
+        for p in (chunk_a, chunk_b):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(content)
+
+        first = hg.evaluate(
+            {"hookEventName": "PreInvocation", "conversationId": "conv-1", "transcriptPath": chunk_a, "invocationNum": 0},
+            now=now,
+            state_dir=state,
+        )
+        self.assertEqual(first["terminationBehavior"], "terminate")
+        # Re-send after chunk rollover under the same conversationId passes
+        resend = hg.evaluate(
+            {"hookEventName": "PreInvocation", "conversationId": "conv-1", "transcriptPath": chunk_b, "invocationNum": 0},
+            now=now + 30,
+            state_dir=state,
+        )
+        self.assertEqual(resend, {})
+        # Different conversationId on the same path still blocks
+        other = hg.evaluate(
+            {"hookEventName": "PreInvocation", "conversationId": "conv-2", "transcriptPath": chunk_a, "invocationNum": 0},
+            now=now,
+            state_dir=state,
+        )
+        self.assertEqual(other["terminationBehavior"], "terminate")
+
+    def test_agy_preinvocation_gates_on_invocation_num_and_user_source(self):
+        reply = agy_planner(5000, 445000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        now = hg.parse_epoch("2026-12-09T08:00:00Z")
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+
+        p_user = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+        p_agent = self.make_log([reply, {"type": "USER_INPUT", "source": "AGENT"}])
+
+        # Non-zero invocationNum stays silent even when last record is USER_INPUT
+        self.assertEqual(
+            hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user, "invocationNum": 1}, now=now, state_dir=state),
+            {},
+        )
+        # Non-user USER_INPUT source (e.g. swarm/subagent wakeup) stays silent
+        self.assertEqual(
+            hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_agent, "invocationNum": 0}, now=now, state_dir=state),
+            {},
+        )
+        # invocationNum 0 with USER_EXPLICIT fires
+        out = hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user, "invocationNum": 0}, now=now, state_dir=state)
+        self.assertEqual(out["terminationBehavior"], "terminate")
+
+    def test_agy_stop_silent_on_terminal_custom_hook(self):
+        p = self.make_log([agy_planner(5000, 610000)])
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+            "terminationReason": "TERMINAL_CUSTOM_HOOK",
+        })
+        self.assertEqual(out, {})
+
+    def test_agy_idle_above_soft_limit_reminds_on_resend(self):
+        reply = agy_planner(5000, 445000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        now = hg.parse_epoch("2026-12-09T08:00:00Z")
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        p = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+        payload = {"hookEventName": "PreInvocation", "conversationId": "conv-soft", "transcriptPath": p, "invocationNum": 0}
+
+        first = hg.evaluate(payload, now=now, state_dir=state)
+        self.assertEqual(first["terminationBehavior"], "terminate")
+        self.assertIn("Idle 2.0 h at 450K", first["injectSteps"][0]["errorMessage"]["userMessage"])
+        self.assertNotIn("$", first["injectSteps"][0]["errorMessage"]["userMessage"])
+
+        resend = hg.evaluate(payload, now=now + 20, state_dir=state)
+        self.assertNotIn("terminationBehavior", resend)
+        msg = resend["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("450K", msg)
+        self.assertIn("natural break", msg)
+
+    def test_agy_idle_quiet_cases_and_zero_token_reply(self):
+        def stamped(inp, cache, stamp):
+            rec = agy_planner(inp, cache)
+            if stamp is not None:
+                rec["created_at"] = stamp
+            return rec
+
+        reply_t = hg.parse_epoch("2026-12-09T06:00:00Z")
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        user_step = {"type": "USER_INPUT", "source": "USER_EXPLICIT"}
+
+        quiet = (
+            (self.make_log([stamped(5000, 135000, "2026-12-09T06:00:00Z"), user_step]), reply_t + 2 * 3600),
+            (self.make_log([stamped(5000, 295000, "2026-12-09T06:00:00Z"), user_step]), reply_t + 50 * 60),
+            (self.make_log([stamped(5000, 295000, "not-a-time"), user_step]), reply_t + 2 * 3600),
+            (self.make_log([stamped(5000, 295000, None), user_step]), reply_t + 2 * 3600),
+        )
+        for path, now in quiet:
+            self.assertEqual(
+                hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": path, "invocationNum": 0}, now=now, state_dir=state),
+                {},
+            )
+
+        p_zero = self.make_log([
+            stamped(5000, 295000, "2026-12-09T06:00:00Z"),
+            stamped(0, 0, "2026-12-09T07:59:00Z"),
+            user_step,
+        ])
+        out = hg.evaluate(
+            {"hookEventName": "PreInvocation", "transcriptPath": p_zero, "invocationNum": 0},
+            now=reply_t + 2 * 3600,
+            state_dir=state,
+        )
+        self.assertEqual(out["terminationBehavior"], "terminate")
+        self.assertIn("Idle 2.0 h at 300K", out["injectSteps"][0]["errorMessage"]["userMessage"])
+
+    def test_agy_planner_with_omitted_input_tokens_counts_cache_read(self):
+        p = self.make_log([{"type": "PLANNER_RESPONSE", "cache_read_tokens": 610000}])
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("610K", out["reason"])
+
+    def test_parse_epoch_handles_variable_fractional_seconds(self):
+        base = hg.parse_epoch("2026-12-09T06:00:00Z")
+        self.assertIsNotNone(base)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.5Z"), base + 0.5, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.000Z"), base, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.12345Z"), base + 0.12345, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.123456789Z"), base + 0.123456, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T14:00:00.5+08:00"), base + 0.5, places=6)
+        self.assertIsNone(hg.parse_epoch("2026-12-09T06:00:00.Z"))
+        self.assertIsNone(hg.parse_epoch("not-a-time"))
+        self.assertIsNone(hg.parse_epoch(None))
+
 
 if __name__ == "__main__":
     unittest.main()
