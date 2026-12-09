@@ -76,7 +76,7 @@ CONSTRAINTS: <interfaces, schemas, message formats and patterns to keep; module 
 ACCEPTANCE: <observable checks>
 TESTS: <required test cases, edge cases and invariants>
 GATE: <exact build and test commands (feature §3)>
-RULES: commit each logical unit once it builds and passes; don't spawn extra agents unless you are an orchestrator; never change an existing test's expectation; stop after 3 failed gate runs without shrinking the failure set (or 5 failed runs total on one unit) with command, failing lines and what you tried; report back to your caller in under 200 words (done or not, commits made, gate tally, open questions).
+RULES: commit each logical unit once it builds and passes; don't spawn extra agents unless you are an orchestrator; never change an existing test's expectation; stop after 3 failed gate runs without shrinking the failure set (or 5 failed runs total on one unit) with command, failing lines and what you tried; report back to your caller in under 200 words (done or not, commits made, gate tally with the test tool's summary line word for word, open questions).
 ```
 
 Fix-round message (message the same worker; never paste raw `diff-reviewer` output):
