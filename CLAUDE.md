@@ -29,7 +29,8 @@
    names a handover file moves it into the md files it belongs in, overwrites it with a one-line
    `"Picked up <date>; safe to delete."` note, and flags the file for the user to delete. Context
    size: the input and cache tokens of the last request in the session's transcript (enforced by `handover_guard.py`
-   at 400K soft / 600K hard).
+   at 400K soft / 600K hard; in Claude Code it also blocks the first prompt after an hour idle above 150K, and a
+   re-send goes through).
 
 ## Code
 9. **Coding standard: the engineering guide for the language**, `guides/ENGINEERING_GUIDE_CPP.md` or

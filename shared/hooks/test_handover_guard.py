@@ -220,6 +220,41 @@ class HandoverGuardTests(unittest.TestCase):
                 "terminationReason": "NO_TOOL_CALL",
             }), {})
 
+    def test_idle_big_session_blocks_first_prompt_and_resend_passes(self):
+        def stamped(tokens, stamp):
+            rec = claude_usage(1000, tokens)
+            rec["timestamp"] = stamp
+            return rec
+
+        reply = hg.parse_epoch("2026-12-09T06:00:00.000Z")
+        state = tempfile.mkdtemp()
+        prompt = {"hook_event_name": "UserPromptSubmit"}
+        p = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
+
+        out = hg.evaluate(dict(prompt, transcript_path=p), now=reply + 2 * 3600, state_dir=state)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("Idle 2.0 h at 300K", out["reason"])
+        self.assertIn("$2.4", out["reason"])
+        self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p), now=reply + 2 * 3600 + 30, state_dir=state), {})
+
+        p_next = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z"), stamped(305000, "2026-12-09T08:01:00.000Z")])
+        later = hg.parse_epoch("2026-12-09T09:30:00.000Z")
+        self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p_next), now=later, state_dir=state)["decision"], "block")
+
+        quiet = (
+            (self.make_log([stamped(140000, "2026-12-09T06:00:00.000Z")]), "UserPromptSubmit", reply + 2 * 3600),
+            (self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")]), "UserPromptSubmit", reply + 50 * 60),
+            (self.make_log([claude_usage(1000, 299000)]), "UserPromptSubmit", reply + 2 * 3600),
+            (self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")]), "Stop", reply + 2 * 3600),
+        )
+        for path, event, now in quiet:
+            self.assertEqual(hg.evaluate({"hook_event_name": event, "transcript_path": path}, now=now, state_dir=state), {})
+
+        blocker = os.path.join(state, "not-a-dir")
+        open(blocker, "w").close()
+        p_fresh = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
+        self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p_fresh), now=reply + 2 * 3600, state_dir=blocker), {})
+
     def test_fail_open_on_missing_corrupt_and_unknown_inputs(self):
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop"}), {})
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": "/nonexistent/path.jsonl"}), {})

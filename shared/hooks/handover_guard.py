@@ -3,9 +3,16 @@ import json
 import os
 import re
 import sys
+import tempfile
+import time
+from datetime import datetime
 
 SOFT_LIMIT = 400000
 HARD_LIMIT = 600000
+IDLE_TOKENS = 150000
+IDLE_SECONDS = 3600  # prompt-cache lifetime in this setup
+CACHE_WRITE_USD_PER_M = 8.0
+IDLE_STATE_DIR = os.path.join(tempfile.gettempdir(), "handover_guard")
 CHUNK_SIZE = 262144
 HANDOVER_MARKER = "md_files/handover/"
 WRITE_TOOLS = ("Write", "Edit", "write_file", "edit_file")
@@ -41,6 +48,15 @@ def read_tail_lines(path):
                     yield raw
         if carry.strip():
             yield carry
+
+
+def parse_epoch(stamp):
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def extract_tokens(obj):
@@ -98,6 +114,7 @@ def wrote_handover(obj):
 def inspect_transcript(path):
     last_type = None
     tokens = None
+    last_reply = None
     handed_over = False
     try:
         for raw in read_tail_lines(path):
@@ -113,6 +130,7 @@ def inspect_transcript(path):
             if tok is not None:
                 if tokens is None:
                     tokens = tok
+                    last_reply = parse_epoch(obj.get("timestamp"))
                 if tok < SOFT_LIMIT:
                     break
             if wrote_handover(obj):
@@ -120,11 +138,38 @@ def inspect_transcript(path):
                 if tokens is not None:
                     break
     except OSError:
-        return 0, None, False
-    return tokens or 0, last_type, handed_over
+        return 0, None, None, False
+    return tokens or 0, last_type, last_reply, handed_over
 
 
-def evaluate(payload):
+def idle_block(path, tokens, last_reply, now, state_dir):
+    """Block the first prompt after the cache expired on a big session; a re-send passes."""
+    if tokens < IDLE_TOKENS or last_reply is None or now - last_reply < IDLE_SECONDS:
+        return None
+    marker = os.path.join(state_dir, os.path.basename(path) + ".idle")
+    stamp = repr(last_reply)
+    try:
+        with open(marker, encoding="utf-8") as f:
+            if f.read() == stamp:
+                return None
+    except OSError:
+        pass
+    try:
+        os.makedirs(state_dir, exist_ok=True)
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write(stamp)
+    except OSError:
+        return None  # without the marker a re-send could never pass
+    msg = (
+        "Idle %.1f h at %dK tokens: the prompt cache has expired, so this message would re-send the whole context "
+        "(about $%.1f at API prices). Start a fresh session instead (/orchestrator lead or the workstream's start "
+        "prompt), or send the message again to resume here."
+        % ((now - last_reply) / 3600, tokens // 1000, tokens * CACHE_WRITE_USD_PER_M / 1e6)
+    )
+    return {"decision": "block", "reason": msg}
+
+
+def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
     is_agy = "hookEventName" in payload
     event = payload.get("hookEventName") or payload.get("hook_event_name") or ""
     path = payload.get("transcriptPath") or payload.get("transcript_path") or ""
@@ -137,7 +182,11 @@ def evaluate(payload):
             return {}
     elif event not in ("UserPromptSubmit", "PreInvocation"):
         return {}
-    tokens, last_type, handed_over = inspect_transcript(path)
+    tokens, last_type, last_reply, handed_over = inspect_transcript(path)
+    if event == "UserPromptSubmit" and not is_agy:
+        blocked = idle_block(path, tokens, last_reply, time.time() if now is None else now, state_dir)
+        if blocked:
+            return blocked
     if handed_over or tokens < SOFT_LIMIT:
         return {}
     k = tokens // 1000

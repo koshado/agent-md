@@ -132,6 +132,14 @@ GATE: <exact commands; commit and report in under 200 words>
 
 ## 7. Context and handover
 - Keep your context for decisions: cut build and test output to the tally and the failing lines.
+- **In-flight note:** each orchestrator keeps a short note in the file its `## Sessions` line points to (its `actions/`
+  section or handover file): branch, uncommitted work, what it waits on, next step. Update it when it is out of date,
+  before ending a turn that waits on the user (a question, a decision, a command to run) or on a long job (build,
+  training, worker), and after a merge or a worker's or reviewer's report. A sudden idle then loses only the reasoning
+  since the last update.
+- The lead updates `## Sessions` (below) whenever a session starts or ends or a workstream's next step changes, so a
+  new lead can start from the files at any time. A new lead reads only those files: no old transcripts, and no
+  messages to an idle session for its state, because waking it re-sends its whole context.
 - Hand over by the global handover rule; list open peer requests or active workers in your handover file, tell the lead
   when one runs, and stop.
 - **Lead handover file:** the lead always hands over to `<ws>/src/md_files/handover/lead.md`, never a session-named
