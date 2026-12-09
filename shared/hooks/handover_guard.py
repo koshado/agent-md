@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 SOFT_LIMIT = 400000
 HARD_LIMIT = 600000
@@ -21,7 +21,9 @@ SHELL_TOOLS = ("Bash", "run_command")
 PATH_KEYS = ("file_path", "path", "Path", "TargetFile")
 CMD_KEYS = ("command", "CommandLine")
 SHELL_WRITE_RE = re.compile(r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\\\"']*[^\s\\\"']*md_files/handover/")
-ISO_FRAC_RE = re.compile(r"\.(\d+)(?=[+-]\d{2}:?\d{2}$|Z$|$)")
+ISO_TS_RE = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2})(?::?(\d{2}))?)?$"
+)
 
 
 def to_int(val):
@@ -53,14 +55,25 @@ def read_tail_lines(path):
 
 
 def parse_epoch(stamp):
-    if not isinstance(stamp, str) or re.search(r"\.(?!\d)", stamp):
+    if not isinstance(stamp, str):
         return None
-    # Python 3.8 fromisoformat only accepts 3 or 6 fractional digits; pad or truncate to 6
-    norm = ISO_FRAC_RE.sub(lambda m: "." + (m.group(1) + "000000")[:6], stamp)
-    if norm.endswith("Z"):
-        norm = norm[:-1] + "+00:00"
+    # Parse explicitly so Python 3.8 and 3.11 accept the same ISO-8601 fractional/offset forms
+    m = ISO_TS_RE.match(stamp)
+    if not m:
+        return None
+    yr, mo, dy, hr, mn, sc = (int(m.group(i)) for i in range(1, 7))
+    us = int((m.group(7) + "000000")[:6]) if m.group(7) else 0
+    tz = None
+    if m.group(8):
+        tz = timezone.utc
+    elif m.group(9):
+        oh, om = int(m.group(10)), int(m.group(11) or 0)
+        if oh > 23 or om > 59:
+            return None
+        delta = timedelta(hours=oh, minutes=om)
+        tz = timezone(-delta if m.group(9) == "-" else delta)
     try:
-        return datetime.fromisoformat(norm).timestamp()
+        return datetime(yr, mo, dy, hr, mn, sc, us, tzinfo=tz).timestamp()
     except ValueError:
         return None
 
@@ -119,6 +132,7 @@ def wrote_handover(obj):
 
 
 def inspect_transcript(path):
+    seen_last = False
     last_type = None
     last_source = None
     tokens = None
@@ -132,7 +146,8 @@ def inspect_transcript(path):
                 continue
             if not isinstance(obj, dict):
                 continue
-            if last_type is None:
+            if not seen_last:
+                seen_last = True
                 last_type = obj.get("type")
                 last_source = obj.get("source")
             tok = extract_tokens(obj)
@@ -151,10 +166,7 @@ def inspect_transcript(path):
     return tokens or 0, last_type, last_source, last_reply, handed_over
 
 
-def is_agy_user_turn(payload, last_type, last_source):
-    inv = to_int(payload.get("invocationNum"))
-    if inv is not None and inv != 0:
-        return False
+def is_agy_user_turn(last_type, last_source):
     return last_type == "USER_INPUT" and last_source in (None, "USER_EXPLICIT")
 
 
@@ -196,10 +208,14 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
             return {}
         if is_agy and payload.get("terminationReason") != "NO_TOOL_CALL":
             return {}
-    elif event not in ("UserPromptSubmit", "PreInvocation"):
+    elif event == "PreInvocation":
+        inv = to_int(payload.get("invocationNum"))
+        if is_agy and inv is not None and inv != 0:
+            return {}
+    elif event != "UserPromptSubmit":
         return {}
     tokens, last_type, last_source, last_reply, handed_over = inspect_transcript(path)
-    agy_user_turn = is_agy_user_turn(payload, last_type, last_source) if is_agy else True
+    agy_user_turn = is_agy_user_turn(last_type, last_source) if is_agy else True
     conv_id = payload.get("conversationId")
     marker_key = conv_id if isinstance(conv_id, str) and conv_id else path
     if event != "Stop" and agy_user_turn:

@@ -403,6 +403,21 @@ class HandoverGuardTests(unittest.TestCase):
             state_dir=state,
         )
         self.assertEqual(other["terminationBehavior"], "terminate")
+        # Empty or non-string conversationId falls back to path without crashing
+        for bad_id in ("", 123):
+            p_fallback = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+            fb_first = hg.evaluate(
+                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fallback, "invocationNum": 0},
+                now=now,
+                state_dir=state,
+            )
+            self.assertEqual(fb_first["terminationBehavior"], "terminate")
+            fb_resend = hg.evaluate(
+                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fallback, "invocationNum": 0},
+                now=now + 30,
+                state_dir=state,
+            )
+            self.assertEqual(fb_resend, {})
 
     def test_agy_preinvocation_gates_on_invocation_num_and_user_source(self):
         reply = agy_planner(5000, 445000)
@@ -424,6 +439,21 @@ class HandoverGuardTests(unittest.TestCase):
             hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_agent, "invocationNum": 0}, now=now, state_dir=state),
             {},
         )
+        # Trailing record without type does not fall back to an earlier USER_INPUT
+        p_untyped_tail = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}, {"note": "no-type"}])
+        self.assertEqual(
+            hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_untyped_tail, "invocationNum": 0}, now=now, state_dir=state),
+            {},
+        )
+        # Malformed invocationNum falls back to transcript gating instead of crashing
+        for bad_inv in ("bad", True):
+            p_bad_inv = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+            out_bad = hg.evaluate(
+                {"hookEventName": "PreInvocation", "transcriptPath": p_bad_inv, "invocationNum": bad_inv},
+                now=now,
+                state_dir=state,
+            )
+            self.assertEqual(out_bad["terminationBehavior"], "terminate")
         # invocationNum 0 with USER_EXPLICIT fires
         out = hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user, "invocationNum": 0}, now=now, state_dir=state)
         self.assertEqual(out["terminationBehavior"], "terminate")
@@ -509,12 +539,20 @@ class HandoverGuardTests(unittest.TestCase):
     def test_parse_epoch_handles_variable_fractional_seconds(self):
         base = hg.parse_epoch("2026-12-09T06:00:00Z")
         self.assertIsNotNone(base)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00z"), base, places=6)
         self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.5Z"), base + 0.5, places=6)
         self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.000Z"), base, places=6)
         self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.12345Z"), base + 0.12345, places=6)
         self.assertAlmostEqual(hg.parse_epoch("2026-12-09T06:00:00.123456789Z"), base + 0.123456, places=6)
         self.assertAlmostEqual(hg.parse_epoch("2026-12-09T14:00:00.5+08:00"), base + 0.5, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T14:00:00.5+0800"), base + 0.5, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T01:00:00-0500"), base, places=6)
+        self.assertAlmostEqual(hg.parse_epoch("2026-12-09T14:00:00+08"), base, places=6)
         self.assertIsNone(hg.parse_epoch("2026-12-09T06:00:00.Z"))
+        self.assertIsNone(hg.parse_epoch("2026-12-09T14:00:00+08:"))
+        self.assertIsNone(hg.parse_epoch("2026-12-09T14:00:00+08:60"))
+        self.assertIsNone(hg.parse_epoch("2026-12-09T14:00:00+25:00"))
+        self.assertIsNone(hg.parse_epoch("2026-13-09T06:00:00Z"))
         self.assertIsNone(hg.parse_epoch("not-a-time"))
         self.assertIsNone(hg.parse_epoch(None))
 
