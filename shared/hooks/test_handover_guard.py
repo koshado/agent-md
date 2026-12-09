@@ -403,21 +403,30 @@ class HandoverGuardTests(unittest.TestCase):
             state_dir=state,
         )
         self.assertEqual(other["terminationBehavior"], "terminate")
-        # Empty or non-string conversationId falls back to path without crashing
+        # Empty or non-string conversationId falls back to transcriptPath (no cross-path collision)
         for bad_id in ("", 123):
-            p_fallback = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+            p_fb_a = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
+            p_fb_b = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
             fb_first = hg.evaluate(
-                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fallback, "invocationNum": 0},
+                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fb_a, "invocationNum": 0},
                 now=now,
                 state_dir=state,
             )
             self.assertEqual(fb_first["terminationBehavior"], "terminate")
+            # Re-send on same path with conversationId omitted shares the path-keyed marker
             fb_resend = hg.evaluate(
-                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fallback, "invocationNum": 0},
+                {"hookEventName": "PreInvocation", "transcriptPath": p_fb_a, "invocationNum": 0},
                 now=now + 30,
                 state_dir=state,
             )
             self.assertEqual(fb_resend, {})
+            # Second distinct path with the same bad conversationId still blocks
+            fb_other = hg.evaluate(
+                {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fb_b, "invocationNum": 0},
+                now=now,
+                state_dir=state,
+            )
+            self.assertEqual(fb_other["terminationBehavior"], "terminate")
 
     def test_agy_preinvocation_gates_on_invocation_num_and_user_source(self):
         reply = agy_planner(5000, 445000)
@@ -553,6 +562,7 @@ class HandoverGuardTests(unittest.TestCase):
         self.assertIsNone(hg.parse_epoch("2026-12-09T14:00:00+08:60"))
         self.assertIsNone(hg.parse_epoch("2026-12-09T14:00:00+25:00"))
         self.assertIsNone(hg.parse_epoch("2026-13-09T06:00:00Z"))
+        self.assertIsNone(hg.parse_epoch("2026-12-09T06:00:00Z\n"))
         self.assertIsNone(hg.parse_epoch("not-a-time"))
         self.assertIsNone(hg.parse_epoch(None))
 

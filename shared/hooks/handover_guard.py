@@ -22,7 +22,7 @@ PATH_KEYS = ("file_path", "path", "Path", "TargetFile")
 CMD_KEYS = ("command", "CommandLine")
 SHELL_WRITE_RE = re.compile(r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\\\"']*[^\s\\\"']*md_files/handover/")
 ISO_TS_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2})(?::?(\d{2}))?)?$"
+    r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:([Zz])|([+-])([0-9]{2})(?::?([0-9]{2}))?)?\Z"
 )
 
 
