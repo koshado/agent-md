@@ -63,8 +63,9 @@ def extract_tokens(obj):
     t = obj.get("type")
     if t == "PLANNER_RESPONSE":
         inp = to_int(obj.get("input_tokens"))
-        if inp is not None:
-            return inp + (to_int(obj.get("cache_read_tokens")) or 0)
+        total = (inp or 0) + (to_int(obj.get("cache_read_tokens")) or 0)
+        if inp is not None and total > 0:
+            return total
     if t == "assistant" and not obj.get("isSidechain"):
         msg = obj.get("message")
         usage = msg.get("usage") if isinstance(msg, dict) else None

@@ -266,6 +266,26 @@ class HandoverGuardTests(unittest.TestCase):
         self.assertEqual(out["decision"], "block")
         self.assertIn("606K", out["reason"])
 
+        real = claude_usage(1000, 299000)
+        real["timestamp"] = "2026-12-09T06:00:00.000Z"
+        stand_in["timestamp"] = "2026-12-09T07:59:00.000Z"
+        p_idle = self.make_log([real, stand_in])
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        now = hg.parse_epoch("2026-12-09T08:00:00.000Z")
+        out = hg.evaluate({"hook_event_name": "UserPromptSubmit", "transcript_path": p_idle}, now=now, state_dir=state)
+        self.assertIn("Idle 2.0 h at 300K", out["reason"])
+
+        p_agy = self.make_log([agy_planner(5000, 610000), agy_planner(0, 0)])
+        out = hg.evaluate({
+            "hookEventName": "Stop",
+            "transcriptPath": p_agy,
+            "continuationActive": False,
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("615K", out["reason"])
+
     def test_fail_open_on_missing_corrupt_and_unknown_inputs(self):
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop"}), {})
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": "/nonexistent/path.jsonl"}), {})
