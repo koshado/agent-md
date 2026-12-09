@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 SOFT_LIMIT = 400000
 HARD_LIMIT = 600000
@@ -21,6 +21,9 @@ SHELL_TOOLS = ("Bash", "run_command")
 PATH_KEYS = ("file_path", "path", "Path", "TargetFile")
 CMD_KEYS = ("command", "CommandLine")
 SHELL_WRITE_RE = re.compile(r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\\\"']*[^\s\\\"']*md_files/handover/")
+ISO_TS_RE = re.compile(
+    r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:([Zz])|([+-])([0-9]{2})(?::?([0-9]{2}))?)?\Z"
+)
 
 
 def to_int(val):
@@ -54,8 +57,23 @@ def read_tail_lines(path):
 def parse_epoch(stamp):
     if not isinstance(stamp, str):
         return None
+    # Parse explicitly so Python 3.8 and 3.11 accept the same ISO-8601 fractional/offset forms
+    m = ISO_TS_RE.match(stamp)
+    if not m:
+        return None
+    yr, mo, dy, hr, mn, sc = (int(m.group(i)) for i in range(1, 7))
+    us = int((m.group(7) + "000000")[:6]) if m.group(7) else 0
+    tz = None
+    if m.group(8):
+        tz = timezone.utc
+    elif m.group(9):
+        oh, om = int(m.group(10)), int(m.group(11) or 0)
+        if oh > 23 or om > 59:
+            return None
+        delta = timedelta(hours=oh, minutes=om)
+        tz = timezone(-delta if m.group(9) == "-" else delta)
     try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+        return datetime(yr, mo, dy, hr, mn, sc, us, tzinfo=tz).timestamp()
     except ValueError:
         return None
 
@@ -63,9 +81,8 @@ def parse_epoch(stamp):
 def extract_tokens(obj):
     t = obj.get("type")
     if t == "PLANNER_RESPONSE":
-        inp = to_int(obj.get("input_tokens"))
-        total = (inp or 0) + (to_int(obj.get("cache_read_tokens")) or 0)
-        if inp is not None and total > 0:
+        total = (to_int(obj.get("input_tokens")) or 0) + (to_int(obj.get("cache_read_tokens")) or 0)
+        if total > 0:
             return total
     if t == "assistant" and not obj.get("isSidechain"):
         msg = obj.get("message")
@@ -115,7 +132,9 @@ def wrote_handover(obj):
 
 
 def inspect_transcript(path):
+    seen_last = False
     last_type = None
+    last_source = None
     tokens = None
     last_reply = None
     handed_over = False
@@ -127,8 +146,10 @@ def inspect_transcript(path):
                 continue
             if not isinstance(obj, dict):
                 continue
-            if last_type is None:
+            if not seen_last:
+                seen_last = True
                 last_type = obj.get("type")
+                last_source = obj.get("source")
             tok = extract_tokens(obj)
             if tok is not None:
                 if tokens is None:
@@ -141,16 +162,20 @@ def inspect_transcript(path):
                 if tokens is not None:
                     break
     except OSError:
-        return 0, None, None, False
-    return tokens or 0, last_type, last_reply, handed_over
+        return 0, None, None, None, False
+    return tokens or 0, last_type, last_source, last_reply, handed_over
 
 
-def idle_block(path, tokens, last_reply, now, state_dir, is_agy):
+def is_agy_user_turn(last_type, last_source):
+    return last_type == "USER_INPUT" and last_source in (None, "USER_EXPLICIT")
+
+
+def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy):
     """Block message for the first prompt after the cache expired on a big session; a re-send passes."""
     if tokens < IDLE_TOKENS or last_reply is None or now - last_reply < IDLE_SECONDS:
         return None
-    # AGY transcript chunks share file names across sessions, so key the marker on the full path
-    marker = os.path.join(state_dir, hashlib.sha1(path.encode("utf-8")).hexdigest() + ".idle")
+    # Key on conversationId when present (survives AGY chunk rollover), else full path
+    marker = os.path.join(state_dir, hashlib.sha1(marker_key.encode("utf-8")).hexdigest() + ".idle")
     stamp = repr(last_reply)
     try:
         with open(marker, encoding="utf-8") as f:
@@ -183,11 +208,18 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
             return {}
         if is_agy and payload.get("terminationReason") != "NO_TOOL_CALL":
             return {}
-    elif event not in ("UserPromptSubmit", "PreInvocation"):
+    elif event == "PreInvocation":
+        inv = to_int(payload.get("invocationNum"))
+        if is_agy and inv is not None and inv != 0:
+            return {}
+    elif event != "UserPromptSubmit":
         return {}
-    tokens, last_type, last_reply, handed_over = inspect_transcript(path)
-    if event != "Stop" and (not is_agy or last_type == "USER_INPUT"):
-        msg = idle_block(path, tokens, last_reply, time.time() if now is None else now, state_dir, is_agy)
+    tokens, last_type, last_source, last_reply, handed_over = inspect_transcript(path)
+    agy_user_turn = is_agy_user_turn(last_type, last_source) if is_agy else True
+    conv_id = payload.get("conversationId")
+    marker_key = conv_id if isinstance(conv_id, str) and conv_id else path
+    if event != "Stop" and agy_user_turn:
+        msg = idle_block(marker_key, tokens, last_reply, time.time() if now is None else now, state_dir, is_agy)
         if msg and is_agy:
             return {"injectSteps": [{"errorMessage": {"userMessage": msg}}], "terminationBehavior": "terminate"}
         if msg:
@@ -203,7 +235,7 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
             HARD_LIMIT // 1000,
         )
         return {"decision": "continue" if is_agy else "block", "reason": msg}
-    if is_agy and last_type != "USER_INPUT":
+    if is_agy and not agy_user_turn:
         return {}
     if tokens >= HARD_LIMIT:
         msg = "Context is at %dK tokens (past %dK limit). Write handover to <ws>/src/md_files/handover/<session>.md and stop." % (
