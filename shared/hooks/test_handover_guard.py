@@ -258,6 +258,14 @@ class HandoverGuardTests(unittest.TestCase):
         p_fresh = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
         self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p_fresh), now=reply + 2 * 3600, state_dir=blocker), {})
 
+    def test_zero_token_stand_in_reply_does_not_hide_session_size(self):
+        stand_in = claude_usage(0, 0)
+        stand_in["message"]["model"] = "<synthetic>"
+        p = self.make_log([claude_usage(1000, 605000), stand_in])
+        out = hg.evaluate({"hook_event_name": "Stop", "transcript_path": p, "stop_hook_active": False})
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("606K", out["reason"])
+
     def test_fail_open_on_missing_corrupt_and_unknown_inputs(self):
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop"}), {})
         self.assertEqual(hg.evaluate({"hook_event_name": "Stop", "transcript_path": "/nonexistent/path.jsonl"}), {})

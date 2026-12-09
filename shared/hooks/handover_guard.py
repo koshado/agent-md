@@ -74,8 +74,9 @@ def extract_tokens(obj):
                 to_int(usage.get("cache_read_input_tokens")),
                 to_int(usage.get("cache_creation_input_tokens")),
             )
-            if any(v is not None for v in vals):
-                return sum(v or 0 for v in vals)
+            total = sum(v or 0 for v in vals)
+            if total > 0:  # stand-in replies (model "<synthetic>", e.g. usage-limit notices) record 0 tokens
+                return total
     return None
 
 
