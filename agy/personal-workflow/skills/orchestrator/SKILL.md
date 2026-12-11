@@ -48,6 +48,10 @@ One unified mode covers both single-repo and connected multi-repo work:
 | `message peer` / `continue worker` | `send_message` by `conversationId` | in `/swarm`: `@<roster-name>` on the board (`swarm(action="status")`) |
 
 ## Harness notes
+- **Lead start (overrides `CORE.md` "Lead start"):** read `<ws>/src/md_files/handover/lead.md` first, then drive the work
+  from this single `Neon (Medium)` chat via `invoke_subagent`. Do not print ready-to-paste start prompts for separate
+  chats. In the first reply, list what is ready for this chat to run from `lead.md`, ask any `blocks <session>`
+  decisions, and list the open `before <step>` decisions; hold new work until the user says go.
 - Quota fallback and `XHigh` rules: follow `gemini-model-routing.md`. In a regular session, notify the user to switch
   the chat model in the UI (`inherit` follows the session model); in `/swarm`, switch waiting workers via
   `swarm(action="model")`, never `kill` and `add`.
