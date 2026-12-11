@@ -25,18 +25,15 @@ A repo's own agent rules also replace this skill's model, approval, git and work
 - **Worker:** implements a scoped brief from its orchestrator. Reports only to its orchestrator.
 - **Reviewer:** fresh, read-only `diff-reviewer` for every review round.
 
-## 2. Tiers, trial and cache
+## 2. Tiers and cache
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
-- **Worker trial (until 2026-12-11, agent-maintained):** when a worker that edits files or runs the gate
-  reports (GROUND-RULES workers too), append its row to `<ws>/src/md_files/WORKER_TRIAL.md` using that file's columns.
-  On 2026-12-11 the first lead or orchestrator session sums it up for the user as that file says; don't wait to be asked.
 - Never switch a running session's or worker's model except for quota/capacity or user request: each model has its own
   prompt cache.
 
 ## 3. Do it yourself, or spawn a worker
 Do it yourself only for:
 - judgement and planning reads (interfaces, cited functions during review triage);
-- state and coordination edits (`actions/`, `handover/`, `WORKER_TRIAL.md`, a single config value, and
+- state and coordination edits (`actions/`, `handover/`, a single config value, and
   doc/comment/typo fixes);
 - one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
   extra discovery and either no build/test or one fast check with short output. Direct edits to logic, config or tests
