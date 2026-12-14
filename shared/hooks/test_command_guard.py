@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -35,7 +37,7 @@ class CommandGuardTests(unittest.TestCase):
             self.assertIn(expected_substr, out_a.get("reason", ""))
 
     def assert_allowed(self, cmd):
-        self.assertEqual(cg.evaluate(agy_payload(cmd)), {}, "AGY should allow: %s" % cmd)
+        self.assertEqual(cg.evaluate(agy_payload(cmd)), {"decision": "allow"}, "AGY should allow: %s" % cmd)
         self.assertEqual(cg.evaluate(claude_payload(cmd)), {}, "Claude should allow: %s" % cmd)
 
     def test_allows_safe_commands(self):
@@ -80,6 +82,7 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed('git commit -m "feat(hooks): add command guard"')
         self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
         self.assert_allowed("git commit --amend --no-edit")
+        self.assert_denied('git commit -m "feat(hooks):   "', "Conventional Commits")
         self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
         self.assert_denied('git commit -m "feat(hooks): Add command guard"', "lowercase")
         self.assert_denied('git commit -m "added a new feature"', "Conventional Commits")
@@ -98,9 +101,10 @@ class CommandGuardTests(unittest.TestCase):
         )
 
     def test_ignores_other_tools_and_events(self):
-        self.assertEqual(cg.evaluate(agy_payload("rm -rf /", tool="read_file")), {})
+        self.assertEqual(cg.evaluate(agy_payload("rm -rf /", tool="read_file")), {"decision": "allow"})
         self.assertEqual(cg.evaluate(claude_payload("rm -rf /", tool="Read")), {})
         self.assertEqual(cg.evaluate({"hookEventName": "Stop"}), {})
+        self.assertEqual(cg.evaluate({"hook_event_name": "Stop"}), {})
 
 
     def test_heredoc_commit_message(self):
@@ -115,6 +119,7 @@ class CommandGuardTests(unittest.TestCase):
 
     def test_shell_dash_c_is_checked(self):
         self.assert_denied('bash -c "git push"')
+        self.assert_denied('bash -lc "git push"')
         self.assert_denied("sh -c 'cd /x && rm -rf y'")
         self.assert_allowed('bash -c "git status"')
 
@@ -122,6 +127,30 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("git restore --staged foo")
         self.assert_denied("git restore --staged --worktree foo")
         self.assert_denied("git restore foo")
+
+
+    def test_agy_camel_case_command_line(self):
+        payload = {
+            "hookEventName": "PreToolUse",
+            "toolCall": {"id": "t1", "name": "run_command", "args": {"commandLine": "git push"}},
+        }
+        self.assertEqual(cg.evaluate(payload).get("decision"), "deny")
+
+    def test_cli_roundtrip_both_harnesses(self):
+        script = os.path.join(os.path.dirname(__file__), "command_guard.py")
+        for payload, expected in (
+            (agy_payload("git status"), {"decision": "allow"}),
+            (claude_payload("git status"), {}),
+        ):
+            proc = subprocess.run(
+                [sys.executable, script],
+                input=json.dumps(payload),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(proc.stdout), expected)
 
 
 if __name__ == "__main__":

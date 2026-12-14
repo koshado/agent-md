@@ -180,7 +180,7 @@ def check_commit_messages(sub_args):
     m = CONVENTIONAL_RE.match(subject)
     if not m:
         return "Commit subject must use Conventional Commits `type(scope): subject`: %r" % (subject,)
-    desc = m.group(3)
+    desc = m.group(3).lstrip()
     if desc[0].isupper():
         return "Commit subject must be lowercase after the prefix: %r" % (subject,)
     first_word = desc.split()[0].lower()
@@ -237,8 +237,14 @@ def check_segment(segment):
         return "Never run recursive `rm`; give the exact command to the user."
     if cmd == "git":
         return check_git(args)
-    if cmd in SHELLS and "-c" in args and args.index("-c") + 1 < len(args):
-        return check_command(args[args.index("-c") + 1])
+    if cmd in SHELLS:
+        for idx, a in enumerate(args):
+            if a == "--":
+                break
+            if a == "-c" or (a.startswith("-") and not a.startswith("--") and a.endswith("c")):
+                if idx + 1 < len(args):
+                    return check_command(args[idx + 1])
+                break
     return None
 
 
@@ -259,9 +265,9 @@ def evaluate(payload):
             return {}
         tc = payload.get("toolCall")
         if not isinstance(tc, dict) or tc.get("name") != "run_command":
-            return {}
+            return {"decision": "allow"}
         args = tc.get("args")
-        cmd = args.get("CommandLine") if isinstance(args, dict) else None
+        cmd = (args.get("CommandLine") or args.get("commandLine")) if isinstance(args, dict) else None
     else:
         if payload.get("hook_event_name") != "PreToolUse":
             return {}
@@ -271,7 +277,8 @@ def evaluate(payload):
         cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
     reason = check_command(cmd)
     if not reason:
-        return {}
+        # AGY PreToolUse requires an explicit decision (empty {} denies); Claude Code treats {} as pass-through.
+        return {"decision": "allow"} if is_agy else {}
     if is_agy:
         return {"decision": "deny", "reason": reason}
     return {
