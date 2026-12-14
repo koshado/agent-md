@@ -83,6 +83,7 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
         self.assert_allowed("git commit --amend --no-edit")
         self.assert_denied('git commit -m "feat(hooks):   "', "Conventional Commits")
+        self.assert_denied('git commit -m "feat(hooks):  Add command guard"', "lowercase")
         self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
         self.assert_denied('git commit -m "feat(hooks): Add command guard"', "lowercase")
         self.assert_denied('git commit -m "added a new feature"', "Conventional Commits")
@@ -120,8 +121,15 @@ class CommandGuardTests(unittest.TestCase):
     def test_shell_dash_c_is_checked(self):
         self.assert_denied('bash -c "git push"')
         self.assert_denied('bash -lc "git push"')
+        self.assert_denied('bash -ce "git push"')
+        self.assert_denied('sh -ce "rm -rf /tmp/x"')
+        self.assert_denied('bash -c -l "git push"')
+        self.assert_denied('bash -c -- "git push"')
+        self.assert_denied('bash -o pipefail -c "git push"')
+        self.assert_denied('bash -co pipefail "git push"')
         self.assert_denied("sh -c 'cd /x && rm -rf y'")
         self.assert_allowed('bash -c "git status"')
+        self.assert_allowed('bash script.sh -c "git push"')
 
     def test_restore_staged_only_is_allowed(self):
         self.assert_allowed("git restore --staged foo")

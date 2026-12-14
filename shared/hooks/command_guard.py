@@ -15,6 +15,7 @@ WRAPPER_CMDS = frozenset({"env", "exec", "command", "nohup"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC_RE = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 SHELLS = frozenset({"bash", "sh", "zsh"})
+SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
 FALLBACK_CHECKS = (
@@ -214,6 +215,29 @@ def check_git(args):
     return None
 
 
+def extract_shell_c_command(args):
+    """Return the command string passed to `bash/sh/zsh -c`, or None."""
+    saw_c = False
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--", "-"):
+            return args[i + 1] if saw_c and i + 1 < len(args) else None
+        if a in SHELL_VALUE_FLAGS:
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if a.startswith(("-", "+")) and len(a) > 1:
+            if a.startswith("-") and "c" in a[1:]:
+                saw_c = True
+            i += 2 if a[-1] in ("o", "O") else 1
+            continue
+        return a if saw_c else None
+    return None
+
+
 def check_segment(segment):
     try:
         tokens = shlex.split(segment)
@@ -238,13 +262,9 @@ def check_segment(segment):
     if cmd == "git":
         return check_git(args)
     if cmd in SHELLS:
-        for idx, a in enumerate(args):
-            if a == "--":
-                break
-            if a == "-c" or (a.startswith("-") and not a.startswith("--") and a.endswith("c")):
-                if idx + 1 < len(args):
-                    return check_command(args[idx + 1])
-                break
+        inner = extract_shell_c_command(args)
+        if inner is not None:
+            return check_command(inner)
     return None
 
 

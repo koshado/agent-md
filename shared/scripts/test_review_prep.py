@@ -76,7 +76,7 @@ class ReviewPrepTests(unittest.TestCase):
         info = rp.collect(self.repo)
         self.assertEqual(info["what_can_break_modified"], ["README.md"])
         self.assertTrue(info["existing_tests_modified"])
-        self.assertEqual(len(info["modified_test_paths"]), 1)
+        self.assertEqual(info["modified_test_paths"], ["R100 tests/test_app.py -> misc_helper.py"])
 
 
 if __name__ == "__main__":

@@ -53,9 +53,7 @@ def what_can_break_touched(repo, merge_base, md_paths):
             with open("%s/%s" % (repo.rstrip("/"), path), encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
         except OSError:
-            if re.search(r"^-#{1,6}\s+what can break\b", diff, re.IGNORECASE | re.MULTILINE):
-                touched.append(path)
-            continue
+            lines = []
         section_start = None
         section_end = len(lines) + 1
         for idx, line in enumerate(lines, 1):
@@ -95,7 +93,8 @@ def collect(repo, base=None):
         path = parts[-1]
         changed.append("%s %s" % (status, path))
         if status[0] in ("M", "D", "R") and any(TEST_PATH_RE.search(p) for p in parts[1:]):
-            modified_tests.append("%s %s" % (status, path))
+            entry = "%s %s -> %s" % (status, parts[1], parts[2]) if len(parts) >= 3 else "%s %s" % (status, path)
+            modified_tests.append(entry)
         if path.lower().endswith(".md"):
             md_files.append(path)
     porcelain = run_git(repo, "status", "--porcelain")
