@@ -35,7 +35,7 @@ Do it yourself only for:
 - judgement and planning reads (interfaces, cited functions during review triage);
 - state and coordination edits (`actions/`, `handover/`, a single config value, and
   doc/comment/typo fixes);
-- one-shot code edits under about 20 changed lines in one or two files, whose target is already in context, needing no
+- one-shot code edits under about 50 changed lines in one or two files, whose target is already in context, needing no
   extra discovery and either no build/test or one fast check with short output. Direct edits to logic, config or tests
   still run `feature` §3–§4, and edits touching shared interfaces, schemas, concurrency/locks or build files never skip
   full checks. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to a worker.
@@ -44,8 +44,9 @@ Spawn a worker for everything else: any change entering the `feature` edit-build
 run in parallel, and jobs whose reading or output would flood your context (long builds, a wide search via `searcher`).
 
 Pick the worker's tier from the task; the first match wins, and when unsure take the stronger tier:
-1. **Command-tier:** noisy fixed command sequences with no judgement, such as an independent gate re-run (`feature` §3).
-   Never edits files, code or tests. Run short git commands (branch switch, merge) directly instead of spawning a worker.
+1. **Command-tier:** noisy fixed command sequences with no judgement, such as long builds or an independent gate re-run
+   for a separate code worker (`feature` §3). Never edits files, code or tests. Run fast, short-output gates and short
+   git commands (branch switch, merge) directly instead of spawning a worker.
 2. **Top-tier:** the task has any of: a port; a design choice still open; debugging an unknown root cause (the worker
    finds and fixes it); concurrency or timing; an interface, schema or message format another component reads; a
    multi-module change unless module boundaries are fixed in the brief; vehicle-facing or safety-relevant code; a
