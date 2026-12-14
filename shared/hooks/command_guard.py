@@ -71,6 +71,13 @@ def split_segments(cmd):
             if ch == "|":
                 segments.append("".join(buf))
                 buf = []
+                i += 2 if (i + 1 < n and cmd[i + 1] == "&") else 1
+                continue
+            prev = cmd[i - 1] if i > 0 else ""
+            nxt = cmd[i + 1] if i + 1 < n else ""
+            if prev not in (">", "<") and nxt != ">":
+                segments.append("".join(buf))
+                buf = []
                 i += 1
                 continue
         buf.append(ch)

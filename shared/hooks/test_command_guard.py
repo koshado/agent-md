@@ -48,6 +48,9 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("grep -rn 'rm -rf' /mnt/hdd/agent-md")
         self.assert_allowed("echo 'git push origin main'")
         self.assert_allowed("rm /tmp/single_file.txt")
+        self.assert_allowed("python3 test.py 2>&1")
+        self.assert_allowed("python3 test.py &>/dev/null")
+        self.assert_allowed("python3 test.py |& head -n 5")
 
     def test_denies_destructive_shell(self):
         self.assert_denied("rm -rf /tmp/foo", "recursive `rm`")
@@ -60,6 +63,8 @@ class CommandGuardTests(unittest.TestCase):
 
     def test_denies_forbidden_git(self):
         self.assert_denied("git push", "`git push`")
+        self.assert_denied("echo ok & git push", "`git push`")
+        self.assert_denied("echo ok |& git push", "`git push`")
         self.assert_denied("git -C /repo push origin main", "`git push`")
         self.assert_denied("git branch -d feat/x", "branch")
         self.assert_denied("git branch -D feat/x", "branch")
