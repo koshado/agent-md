@@ -6,6 +6,7 @@ description: >
   or formatting fix.
 ---
 
+<!-- pending claude review: §3.6/§4 use objective REVIEW_TIER + deterministic static checks from review_prep.py instead of mandatory diff-reviewer on every edit -->
 # Feature workflow
 
 Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do steps 2 and 3 and report.
@@ -32,15 +33,26 @@ Commit each logical unit once it builds and its tests pass.
    shared state) or report it with the evidence. The user decides on deleting it.
 5. Whoever owns the change verifies the gate independently before review (directly or via a separate scripted worker);
    the implementing worker's "all green" is not evidence.
-6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>]` (or `git -C <repo> diff --name-status <merge-base> -- <test paths>`) to get `merge-base`, `EXISTING_TESTS_MODIFIED` (any M/D/R on test files or test build registration), `"What can break"` doc edits and untracked files in one call.
+6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
+   It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
+   and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
+   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER`. Fix every `STATIC_CHECKS`
+   error before review or merge.
 
 ## 4. Review
-- Trivial (comments, typos, formatting, docs; no logic, config or test change): self-review.
-- Otherwise, once the gate is green, spawn `diff-reviewer` with only: the acceptance criteria, the constraints the
-  change must keep (interfaces, schemas, patterns) when the plan set any, approved SPEC_CHANGE notes,
-  `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>` (committed and uncommitted
-  work), the untracked files from `git -C <repo> status --porcelain`, the docs of the features the diff touches, and
-  rules from your memory the code must follow. Never your opinion of the code.
+- Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
+  suspect subtle logic, math or cross-repo risk the script can't see):
+  - `SKIP` (docs/comments/formatting only, no hazard edits): quick self-check.
+  - `SELF` (bounded change with passing gate + static checks, no high-risk files/primitives/modified tests/hazard
+    edits): read the full diff against the acceptance criteria, constraints and edge cases yourself; skip
+    `diff-reviewer`.
+  - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
+    config contracts, concurrency/subprocess/parser primitives, >50 C/C++ lines or >2 C/C++ files, >100 code lines or
+    >3 code files, or >25 code lines without tests): once the gate is green, spawn `diff-reviewer` with only: the
+    acceptance criteria, the constraints the change must keep (interfaces, schemas, patterns) when the plan set any,
+    approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>`
+    (committed and uncommitted work), the untracked files from `git -C <repo> status --porcelain`, the docs of the
+    features the diff touches, and rules from your memory the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:
   - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
     drop it, with one line why.
@@ -48,9 +60,10 @@ Commit each logical unit once it builds and its tests pass.
 - Fix round: fix the whole class the finding names, not just its line; commit; gate again; a fresh reviewer gets the
   full diff plus the previous findings.
 - An APPROVE covers the diff it saw. If the diff changes afterwards, review again.
-- After triage, append one line per reviewer run to `<agent-md>/review_log.md`:
+- After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
   `date | repo | kind (logic, config, interface, build, test, script) | files/lines | verdict | findings that held`.
-  It shows which kinds of change reviews actually catch problems in, so the skip rule can rest on evidence.
+  Use it to tune `review_prep.py`'s `REVIEW_TIER` triggers; if a `SELF` change later ships a bug caught by the user,
+  add its class to `review_prep.py`'s deterministic checks or triggers.
 - Re-test only if the review changed code. A scorecard (A+ to F for the touched code on design, performance,
   readability, debuggability and the tokens a typical change there costs; one line each) only when the user asks or
   the change is major.

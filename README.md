@@ -11,7 +11,7 @@ symlink at the path it expects.
 | `shared/skills/socratic-tutor` | `~/.claude/skills/socratic-tutor` and `~/.gemini/config/skills/socratic-tutor` |
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
-| `shared/scripts/review_prep.py` | run directly by `feature` §3.6 / §4 |
+| `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.6 / §4) |
 | `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
 | `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |

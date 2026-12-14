@@ -33,26 +33,40 @@ class ReviewPrepTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.repo, ignore_errors=True)
 
-    def test_clean_code_change_only(self):
+    def test_small_clean_code_change_gets_self_tier(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("x = 2\n")
         with open(os.path.join(self.repo, "new_helper.py"), "w", encoding="utf-8") as f:
             f.write("y = 3\n")
         info = rp.collect(self.repo)
+        self.assertEqual(info["review_tier"], "SELF")
         self.assertFalse(info["existing_tests_modified"])
         self.assertEqual(info["what_can_break_modified"], [])
+        self.assertEqual(info["static_errors"], [])
         self.assertEqual(info["changed_files"], ["M app.py"])
         self.assertEqual(info["untracked_files"], ["new_helper.py"])
 
+    def test_docs_only_gets_skip_tier_and_flags_slop_warning(self):
+        with open(os.path.join(self.repo, "notes.md"), "w", encoding="utf-8") as f:
+            f.write("# Notes\nKeep the What can break section intact.\nWe leverage this tool.\n")
+        git(self.repo, "add", "notes.md")
+        info = rp.collect(self.repo)
+        self.assertEqual(info["review_tier"], "SKIP")
+        self.assertEqual(info["what_can_break_modified"], [])
+        self.assertEqual(len(info["static_warnings"]), 1)
+        self.assertIn("leverage", info["static_warnings"][0])
+
     def test_detects_modified_existing_test_and_hazard_section(self):
         with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
-            f.write("assert 1 == 1\n")
+            f.write("@unittest.skip('flaky')\ndef test_x(): pass\n")
         with open(os.path.join(self.repo, "README.md"), "w", encoding="utf-8") as f:
             f.write("# App\n\n## What can break\n- Changed line.\n\n## Usage\nRun it.\n")
         info = rp.collect(self.repo)
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
         self.assertTrue(info["existing_tests_modified"])
         self.assertEqual(info["modified_test_paths"], ["M tests/test_app.py"])
         self.assertEqual(info["what_can_break_modified"], ["README.md"])
+        self.assertTrue(any("skip" in e for e in info["static_errors"]))
 
     def test_adding_new_test_does_not_flag_existing_tests_modified(self):
         with open(os.path.join(self.repo, "tests", "test_new.py"), "w", encoding="utf-8") as f:
@@ -61,14 +75,7 @@ class ReviewPrepTests(unittest.TestCase):
         git(self.repo, "commit", "-m", "test: add new test")
         info = rp.collect(self.repo)
         self.assertFalse(info["existing_tests_modified"])
-
-
-    def test_prose_mention_of_what_can_break_does_not_flag(self):
-        with open(os.path.join(self.repo, "notes.md"), "w", encoding="utf-8") as f:
-            f.write("# Notes\nKeep the What can break section intact.\n")
-        git(self.repo, "add", "notes.md")
-        info = rp.collect(self.repo)
-        self.assertEqual(info["what_can_break_modified"], [])
+        self.assertEqual(info["review_tier"], "SELF")
 
     def test_detects_deleted_hazard_doc_and_renamed_test(self):
         git(self.repo, "rm", "README.md")
@@ -77,6 +84,61 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(info["what_can_break_modified"], ["README.md"])
         self.assertTrue(info["existing_tests_modified"])
         self.assertEqual(info["modified_test_paths"], ["R100 tests/test_app.py -> misc_helper.py"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+
+    def test_detects_renamed_md_dropping_hazard_section(self):
+        # Give README enough shared lines so git detects a rename (R) rather than D + A.
+        body = "\n".join("Line %d of stable documentation." % i for i in range(12)) + "\n"
+        with open(os.path.join(self.repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# App\n\n## What can break\n- Touching X breaks Y.\n\n## Usage\n" + body)
+        git(self.repo, "add", "README.md")
+        git(self.repo, "commit", "-m", "docs: add usage body")
+        git(self.repo, "switch", "-c", "feat/rename-doc")
+        git(self.repo, "mv", "README.md", "GUIDE.md")
+        with open(os.path.join(self.repo, "GUIDE.md"), "w", encoding="utf-8") as f:
+            f.write("# App\n\n## Usage\n" + body)
+        git(self.repo, "add", "GUIDE.md")
+        info = rp.collect(self.repo, base="feat/demo")
+        self.assertEqual(info["what_can_break_modified"], ["README.md -> GUIDE.md"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+
+    def test_high_risk_primitive_and_untested_code_force_diff_reviewer(self):
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("import subprocess\nsubprocess.run(['true'])\n")
+        info = rp.collect(self.repo)
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertTrue(any("subprocess." in r for r in info["tier_reasons"]))
+
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+        info2 = rp.collect(self.repo)
+        self.assertEqual(info2["review_tier"], "DIFF_REVIEWER")
+        self.assertTrue(any("no tests" in r for r in info2["tier_reasons"]))
+
+    def test_python38_compat_debug_leftover_and_commit_errors(self):
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("def f(x: int | None):\n    breakpoint()\n    return str(x).removeprefix('a')\n")
+        git(self.repo, "add", "app.py")
+        git(self.repo, "commit", "-m", "Bad Commit.")
+        info = rp.collect(self.repo, py_target=(3, 8))
+        joined = "\n".join(info["static_errors"])
+        self.assertIn("PEP 604", joined)
+        self.assertIn("removeprefix", joined)
+        self.assertIn("debug leftover", joined)
+        self.assertIn("Conventional Commits", joined)
+
+        info311 = rp.collect(self.repo, py_target=(3, 11))
+        joined311 = "\n".join(info311["static_errors"])
+        self.assertNotIn("PEP 604", joined311)
+        self.assertNotIn("removeprefix", joined311)
+
+    def test_gate_command_pass_and_fail(self):
+        info_ok = rp.collect(self.repo, gate_cmds=["python3 -c 'print(\"all green\")'"])
+        self.assertEqual(info_ok["gate_results"][0]["returncode"], 0)
+        self.assertEqual(info_ok["gate_results"][0]["output"], ["all green"])
+        info_bad = rp.collect(self.repo, gate_cmds=["python3 -c 'import sys; print(\"boom\"); sys.exit(2)'"])
+        self.assertEqual(info_bad["gate_results"][0]["returncode"], 2)
+        self.assertEqual(info_bad["gate_results"][0]["output"], ["boom"])
 
 
 if __name__ == "__main__":
