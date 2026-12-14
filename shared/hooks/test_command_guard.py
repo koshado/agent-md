@@ -1,0 +1,107 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import command_guard as cg
+
+
+def agy_payload(cmd, tool="run_command"):
+    return {
+        "hookEventName": "PreToolUse",
+        "toolCall": {"id": "t1", "name": tool, "args": {"CommandLine": cmd}},
+    }
+
+
+def claude_payload(cmd, tool="Bash"):
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": {"command": cmd},
+    }
+
+
+class CommandGuardTests(unittest.TestCase):
+    def assert_denied(self, cmd, expected_substr=None):
+        out_a = cg.evaluate(agy_payload(cmd))
+        self.assertEqual(out_a.get("decision"), "deny", "AGY should deny: %s" % cmd)
+        out_c = cg.evaluate(claude_payload(cmd))
+        self.assertEqual(
+            out_c.get("hookSpecificOutput", {}).get("permissionDecision"),
+            "deny",
+            "Claude should deny: %s" % cmd,
+        )
+        if expected_substr:
+            self.assertIn(expected_substr, out_a.get("reason", ""))
+
+    def assert_allowed(self, cmd):
+        self.assertEqual(cg.evaluate(agy_payload(cmd)), {}, "AGY should allow: %s" % cmd)
+        self.assertEqual(cg.evaluate(claude_payload(cmd)), {}, "Claude should allow: %s" % cmd)
+
+    def test_allows_safe_commands(self):
+        self.assert_allowed("git status")
+        self.assert_allowed("git -C /mnt/hdd/agent-md switch -c feat/test")
+        self.assert_allowed("git -C /mnt/hdd/agent-md diff --name-status main")
+        self.assert_allowed("python3 -m unittest discover -s shared/hooks")
+        self.assert_allowed("grep -rn 'rm -rf' /mnt/hdd/agent-md")
+        self.assert_allowed("echo 'git push origin main'")
+        self.assert_allowed("rm /tmp/single_file.txt")
+
+    def test_denies_destructive_shell(self):
+        self.assert_denied("rm -rf /tmp/foo", "recursive `rm`")
+        self.assert_denied("rm -fr foo", "recursive `rm`")
+        self.assert_denied("rm --recursive foo", "recursive `rm`")
+        self.assert_denied("sudo apt install vim", "`sudo`")
+        self.assert_denied("echo ok && sudo rm /tmp/x", "`sudo`")
+        self.assert_denied("dd if=/dev/zero of=/tmp/x", "`dd`")
+        self.assert_denied("mkfs.ext4 /dev/sdb1", "mkfs")
+
+    def test_denies_forbidden_git(self):
+        self.assert_denied("git push", "`git push`")
+        self.assert_denied("git -C /repo push origin main", "`git push`")
+        self.assert_denied("git branch -d feat/x", "branch")
+        self.assert_denied("git branch -D feat/x", "branch")
+        self.assert_denied("git branch --delete feat/x", "branch")
+        self.assert_denied("git reset --hard HEAD~1", "`git reset --hard`")
+        self.assert_denied("git clean -fd", "`git clean`")
+        self.assert_denied("git restore foo.py", "`git restore`")
+        self.assert_denied("git checkout main", "`git checkout`")
+        self.assert_denied("git stash drop", "`git stash drop`")
+        self.assert_denied("git rebase main", "`git rebase`")
+        self.assert_denied("git tag -a v1 --force", "`--force`")
+
+    def test_allows_safe_git_reset_and_branch_list(self):
+        self.assert_allowed("git reset HEAD foo.py")
+        self.assert_allowed("git branch -a")
+        self.assert_allowed("git stash list")
+        self.assert_allowed("git stash push -m 'wip'")
+
+    def test_commit_message_rules(self):
+        self.assert_allowed('git commit -m "feat(hooks): add command guard"')
+        self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
+        self.assert_allowed("git commit --amend --no-edit")
+        self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
+        self.assert_denied('git commit -m "feat(hooks): Add command guard"', "lowercase")
+        self.assert_denied('git commit -m "added a new feature"', "Conventional Commits")
+        self.assert_denied('git commit -m "fix(hooks): update command guard"', "vague verb")
+        self.assert_denied(
+            'git commit -m "feat(hooks): this subject line is way over fifty characters long"',
+            "limit 50",
+        )
+        self.assert_denied(
+            'git commit -m "feat(hooks): add guard" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
+            "AI attribution",
+        )
+        self.assert_denied(
+            'git commit -m "feat(hooks): add guard" -m "Generated with Antigravity"',
+            "AI attribution",
+        )
+
+    def test_ignores_other_tools_and_events(self):
+        self.assertEqual(cg.evaluate(agy_payload("rm -rf /", tool="read_file")), {})
+        self.assertEqual(cg.evaluate(claude_payload("rm -rf /", tool="Read")), {})
+        self.assertEqual(cg.evaluate({"hookEventName": "Stop"}), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
