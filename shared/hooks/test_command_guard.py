@@ -103,5 +103,26 @@ class CommandGuardTests(unittest.TestCase):
         self.assertEqual(cg.evaluate({"hookEventName": "Stop"}), {})
 
 
+    def test_heredoc_commit_message(self):
+        heredoc = "git commit -m \"$(cat <<'EOF'\n%s\n\nBody text.\nEOF\n)\""
+        self.assert_allowed(heredoc % "fix(hooks): handle heredoc subjects")
+        self.assert_denied(heredoc % "Fix(hooks): Bad subject.")
+        self.assert_denied(heredoc.replace("Body text.", "Co-Authored-By: x") % "fix(a): add b")
+
+    def test_combined_short_message_flag(self):
+        self.assert_denied('git commit -am "Bad Subject."')
+        self.assert_allowed('git commit -am "fix(x): add y"')
+
+    def test_shell_dash_c_is_checked(self):
+        self.assert_denied('bash -c "git push"')
+        self.assert_denied("sh -c 'cd /x && rm -rf y'")
+        self.assert_allowed('bash -c "git status"')
+
+    def test_restore_staged_only_is_allowed(self):
+        self.assert_allowed("git restore --staged foo")
+        self.assert_denied("git restore --staged --worktree foo")
+        self.assert_denied("git restore foo")
+
+
 if __name__ == "__main__":
     unittest.main()

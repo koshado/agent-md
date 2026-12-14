@@ -1,0 +1,1 @@
+../../../shared/hooks/command_guard.py

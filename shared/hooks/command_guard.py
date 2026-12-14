@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# pending claude review: Claude Code PreToolUse output schema and ~/.claude/settings.json wiring
 import json
 import re
 import shlex
@@ -14,6 +13,9 @@ VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
 WRAPPER_CMDS = frozenset({"env", "exec", "command", "nohup"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+HEREDOC_RE = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
+SHELLS = frozenset({"bash", "sh", "zsh"})
+COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
 FALLBACK_CHECKS = (
     (re.compile(r"(?:^|[;&|\n])\s*sudo\b"), "Never run `sudo`; give the exact command to the user."),
@@ -121,22 +123,49 @@ def has_short_flag(args, chars):
     return False
 
 
+def unwrap_heredoc(msg):
+    """Return the body of a `$(cat <<EOF ... EOF)` message, the message itself, or None if unreadable."""
+    if not msg.lstrip().startswith("$("):
+        return msg
+    lines = msg.splitlines()
+    m = HEREDOC_RE.search(lines[0])
+    if not m:
+        return None
+    body = []
+    for line in lines[1:]:
+        if line.strip() == m.group(1):
+            return "\n".join(body)
+        body.append(line)
+    return None
+
+
 def check_commit_messages(sub_args):
     """Enforce CLAUDE.md rule 13 on inline `-m` commit messages."""
     messages = []
     i = 0
     while i < len(sub_args):
         a = sub_args[i]
-        if a in ("-m", "--message") and i + 1 < len(sub_args):
+        if a == "--message" and i + 1 < len(sub_args):
             messages.append(sub_args[i + 1])
             i += 2
             continue
         if a.startswith("--message="):
             messages.append(a[len("--message=") :])
-        elif a.startswith("-m") and len(a) > 2:
-            messages.append(a[2:])
+        elif a.startswith("-") and not a.startswith("--") and "m" in a[1:]:
+            # Short flags may be combined (`-am`); only boolean flags may precede `m`.
+            pos = a.index("m", 1)
+            if set(a[1:pos]) <= COMMIT_BOOL_FLAGS:
+                if pos + 1 < len(a):
+                    messages.append(a[pos + 1 :])
+                elif i + 1 < len(sub_args):
+                    messages.append(sub_args[i + 1])
+                    i += 2
+                    continue
         i += 1
     if not messages:
+        return None
+    messages = [unwrap_heredoc(m) for m in messages]
+    if any(m is None for m in messages):
         return None
     full_msg = "\n\n".join(messages)
     if AI_ATTRIBUTION_RE.search(full_msg):
@@ -168,6 +197,8 @@ def check_git(args):
         return "Never run git with `--force`; give the exact command to the user."
     if sub == "push":
         return "Never run `git push`; give the exact command to the user."
+    if sub == "restore" and "--staged" in sub_args and not any(a in ("--worktree", "-W") for a in sub_args):
+        return None
     if sub in ("rebase", "clean", "restore"):
         return "Never run `git %s`; give the exact command to the user." % (sub,)
     if sub == "checkout":
@@ -206,6 +237,8 @@ def check_segment(segment):
         return "Never run recursive `rm`; give the exact command to the user."
     if cmd == "git":
         return check_git(args)
+    if cmd in SHELLS and "-c" in args and args.index("-c") + 1 < len(args):
+        return check_command(args[args.index("-c") + 1])
     return None
 
 
