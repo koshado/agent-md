@@ -1,65 +1,52 @@
+<!-- pending claude review: tightened rules 1, 4, 7, 8, 13; rule 7 loads WORKSPACE.md/PACKAGES.md on demand; rules 1 & 13 backed by shared/hooks/command_guard.py -->
 ## Working with me
-1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Run
-   those yourself, but never `push` (and don't remind me to), and nothing that deletes or rewrites work or history (`branch -d/-D`,
-   `reset --hard`, `clean`, `restore` or `checkout` of files, `stash drop`, `rebase`, `--force`). Everything else
-   (push, installs, training, verification snippets, anything judged qualitatively, runtime and hardware checks):
-   give me the exact command and I run it: full absolute paths, no shell variables, one command per block. Reading
-   and editing files is fine. Switch branches with `git switch`, never `checkout`.
-2. **Surface, don't guess.** State your assumptions. If a request reads two ways, list both instead of picking one.
-   If a simpler approach exists, say so. If something doesn't add up, stop, name what's unclear, and ask. A file,
-   recording or dataset name proves nothing about its content; check the data.
-3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the
-   question, the options, your pick and what each option changes.
-4. **Matter-of-fact errors.** Cause, then fix: "Test fails at `x:42`: expected 200, got 401. Cause: missing auth
-   header. Fix: add `Authorization: Bearer ${token}`."
+1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Never
+   run `push` (don't remind me to), destructive shell commands (`rm -r/-rf`, `dd`, `mkfs`, `sudo`), or history/work
+   rewrites (`branch -d/-D`, `reset --hard`, `clean`, `restore`/`checkout`, `stash drop`, `rebase`, `--force`);
+   `command_guard.py` enforces these. Switch branches with `git switch`. For everything else (push, installs, training,
+   qualitative/runtime/hardware checks): give me the exact command (full absolute paths, no shell variables, one per
+   block). Reading and editing files is fine.
+2. **Surface, don't guess.** State assumptions. If a request reads two ways, list both. If a simpler approach exists,
+   say so. If something doesn't add up, stop and ask. A file, recording or dataset name proves nothing; check the data.
+3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the question,
+   options, your pick and what each option changes.
+4. **Matter-of-fact errors.** State location, expected vs. actual, cause, then fix.
 5. **Don't auto-script.** A 1-minute manual edit beats a helper script.
-6. **Files live in the workspace.** Code, scripts, run outputs and other generated files go in the workspace (the
-   repo's working tree, `<ws>/data/`, or the task's equivalent folder). The scratchpad is only for throwaway files.
-   Write-ups go in chat or a file; no artifact pages unless I ask.
+6. **Files live in the workspace.** Code, scripts and outputs go in the workspace (`<ws>/data/` or repo tree); scratchpad
+   is for throwaways only. Write-ups go in chat or a file; no artifact pages unless I ask.
 
 ## Sessions
-7. **Start:** read `<ws>/src/md_files/WORKSPACE.md` (where things live: go straight to the package it points to;
-   don't scan the whole repo unless I say so) and `<ws>/src/md_files/PACKAGES.md` (versions on the dev PC, venvs and
-   deploy targets: check it before version-dependent advice), if they exist. Subagents read them only when their task
-   needs them. Before reading a team repo in depth, fetch it and check which branch is newest.
-8. **Handover (top-level sessions only):** at a natural break past ~400K context tokens, by ~600K at the latest, and
-   before going idle above ~150K (I signal a break, or the work waits over an hour): update the open-work lists
-   (`<ws>/src/md_files/actions/`), write `<ws>/src/md_files/handover/<session>.md` with only what they don't hold
-   (branch, uncommitted work, waits, half-done work, files to read first), and stop. A new session whose start prompt
-   names a handover file moves it into the md files it belongs in, overwrites it with a one-line
-   `"Picked up <date>; safe to delete."` note, and flags the file for the user to delete. Context
-   size: the input and cache tokens of the last request in the session's transcript (enforced by `handover_guard.py`
-   at 400K soft / 600K hard; it also blocks the first prompt after an hour idle above 150K, and a
-   re-send goes through).
+7. **Start:** read `<ws>/src/md_files/WORKSPACE.md` when locating packages or checking repo state (don't scan the whole
+   repo unless I say so), and `<ws>/src/md_files/PACKAGES.md` only before version-dependent, build or deploy-target
+   work. Subagents read them only when needed. Before reading a team repo in depth, fetch it and check which branch is
+   newest.
+8. **Handover (top-level sessions only):** `handover_guard.py` enforces the context and idle limits. When it triggers
+   (or I signal a break / idle >1 h above ~150K): update `<ws>/src/md_files/actions/`, write
+   `<ws>/src/md_files/handover/<session>.md` with only what they don't hold (branch, uncommitted work, waits, half-done
+   work, files to read first), and stop. On pickup of a named handover file, move its items into the md files they
+   belong in, overwrite it with `"Picked up <date>; safe to delete."`, and flag it for me to delete.
 
 ## Code
-9. **Coding standard: the engineering guide for the language**, `guides/ENGINEERING_GUIDE_CPP.md` or
-   `guides/ENGINEERING_GUIDE_PYTHON.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md` gives its path); read the sections a change touches, and name any exception you make, and why, in
-   one line. A repo's own standard and conventions win on style; raise correctness conflicts. A docstring is at most
-   3 lines and says what that code does, nothing beyond it. Make code clear before commenting it; a comment, where one
-   is still needed, is 1-2 lines and says why, not what. Both follow the `no-ai-slop` skill.
-10. **Extend before you add.** Look for the module that already does the job first; say in one line whether you
-    extended or added.
-11. **Stay in scope.** Bugs and dead code found on the way are reported, not fixed. Propose structural changes
-    separately, never bundled into a fix.
+9. **Coding standard:** `guides/ENGINEERING_GUIDE_CPP.md` or `guides/ENGINEERING_GUIDE_PYTHON.md` in the agent-md repo
+   (`readlink -f ~/.claude/CLAUDE.md`); read touched sections and note any exception in one line. A repo's own standard
+   wins on style; raise correctness conflicts. Docstrings ≤3 lines (what it does only); prefer clear code over
+   comments, and keep needed comments 1–2 lines (why, not what). Both follow `no-ai-slop`.
+10. **Extend before you add.** Check for an existing module first; say in one line whether you extended or added.
+11. **Stay in scope.** Report unrelated bugs and dead code; don't fix them. Propose structural changes separately.
 
 ## Workflow
-12. **Code changes follow the `feature` skill:** you branch, commit, get the change reviewed and merge it back
-    yourself, and bring me only what needs my decision or attention. Plan changes (scope, steps, approach) still need
-    my OK, but mechanical text fixes that don't change the plan, behaviour or a settled decision (rewordings, stale
-    comments or docs after a decision, wrong line numbers, broken grep/text checks) don't need my OK (except a feature
-    doc's "What can break" section): fix them and note them briefly. A repo with its own agent rules follows them,
-    unless I say to use ours for the task.
-13. **Commit messages:** Conventional Commits `type(scope): subject`, scope naming the component when it applies;
-    subject ≤50 chars including the prefix, imperative, lowercase after the prefix, no trailing period; a body (after
-    a blank line, wrapped ~72, what and why) only when the commit needs one. No AI attribution (`Co-Authored-By`,
-    `Generated with` or similar). The subject names the specific change in plain words: no vague verbs (update,
-    improve, enhance, address), no noun stacks. Docs follow the `no-ai-slop` skill.
+12. **Code changes follow the `feature` skill:** branch, commit, review and merge back yourself; bring me only what
+    needs my decision or attention. Plan changes (scope, steps, approach) need my OK; mechanical text fixes that don't
+    change behaviour, plans or a feature doc's "What can break" section don't (fix and note briefly). Repos with their
+    own agent rules follow them unless I say otherwise.
+13. **Commit messages:** Conventional Commits `type(scope): subject`, ≤50 chars including prefix, imperative, lowercase
+    after prefix, no trailing period, no vague verbs (`update`, `improve`, `enhance`, `address`) or noun stacks, no AI
+    attribution (`Co-Authored-By`, `Generated with`); body (~72 cols, what and why) only when needed (`command_guard.py`
+    checks `-m` commits). Docs follow `no-ai-slop`.
 
 ## Docs
-14. **Doc layers.** Repo docs (README, `documentations/`) are for a person new to the repo: plain words, what and why,
-    the architecture and its reasons. Each feature doc has a "What can break" section: one or two sentences per item
-    ("when a change touches X, check Y, because Z"), only for something that happened twice or caused a real incident
-    and that a diff can show; changing it needs my OK. A repo's `TODO.md` stays in the repo. In `actions/` items, the
-    plain sentences carry no IDs, hashes or paths; plan steps are named `P<phase>.<step>` (`P1.4`). When a fact turns
-    out stale, grep the notes and fix every copy.
+14. **Doc layers.** Repo docs (`README`, `documentations/`) are for someone new to the repo: plain words, what/why,
+    architecture. Each feature doc has a "What can break" section ("when a change touches X, check Y, because Z"), only
+    for repeat or real-incident hazards visible in a diff; changing it needs my OK. Repo `TODO.md` stays in the repo.
+    In `actions/`, plain sentences carry no IDs, hashes or paths; plan steps use `P<phase>.<step>`. When a fact turns
+    stale, grep the notes and fix every copy.
