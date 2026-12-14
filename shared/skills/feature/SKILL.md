@@ -6,7 +6,6 @@ description: >
   or formatting fix.
 ---
 
-<!-- pending claude review: §3.6/§4 use shared/scripts/review_prep.py; §4 logs each reviewer run to review_log.md -->
 # Feature workflow
 
 Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do steps 2 and 3 and report.

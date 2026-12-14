@@ -1,19 +1,18 @@
-<!-- pending claude review: tightened rules 1, 4, 7, 8, 13; rule 7 loads WORKSPACE.md/PACKAGES.md on demand; rules 1 & 13 backed by shared/hooks/command_guard.py -->
 ## Working with me
 1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Never
-   run `push` (don't remind me to), destructive shell commands (`rm -r/-rf`, `dd`, `mkfs`, `sudo`), or history/work
-   rewrites (`branch -d/-D`, `reset --hard`, `clean`, `restore`/`checkout`, `stash drop`, `rebase`, `--force`);
-   `command_guard.py` enforces these. Switch branches with `git switch`. For everything else (push, installs, training,
-   qualitative/runtime/hardware checks): give me the exact command (full absolute paths, no shell variables, one per
-   block). Reading and editing files is fine.
+   run `push` (don't remind me to), `sudo`, or anything that deletes or rewrites work or history (`rm -r`, `dd`, `mkfs`,
+   `branch -d/-D`, `reset --hard`, `clean`, `restore`/`checkout` of files, `stash drop`, `rebase`, `--force`);
+   `command_guard.py` blocks the listed ones. Switch branches with `git switch`. For everything else (push, installs,
+   training, qualitative/runtime/hardware checks): give me the exact command (full absolute paths, no shell variables,
+   one per block). Reading and editing files is fine.
 2. **Surface, don't guess.** State assumptions. If a request reads two ways, list both. If a simpler approach exists,
    say so. If something doesn't add up, stop and ask. A file, recording or dataset name proves nothing; check the data.
 3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the question,
    options, your pick and what each option changes.
 4. **Matter-of-fact errors.** State location, expected vs. actual, cause, then fix.
 5. **Don't auto-script.** A 1-minute manual edit beats a helper script.
-6. **Files live in the workspace.** Code, scripts and outputs go in the workspace (`<ws>/data/` or repo tree); scratchpad
-   is for throwaways only. Write-ups go in chat or a file; no artifact pages unless I ask.
+6. **Files live in the workspace.** Code, scripts and outputs go in the workspace (`<ws>/data/` or repo tree); the
+   scratchpad is for throwaways only. Write-ups go in chat or a file; no artifact pages unless I ask.
 
 ## Sessions
 7. **Start:** read `<ws>/src/md_files/WORKSPACE.md` when locating packages or checking repo state (don't scan the whole
@@ -37,12 +36,12 @@
 ## Workflow
 12. **Code changes follow the `feature` skill:** branch, commit, review and merge back yourself; bring me only what
     needs my decision or attention. Plan changes (scope, steps, approach) need my OK; mechanical text fixes that don't
-    change behaviour, plans or a feature doc's "What can break" section don't (fix and note briefly). Repos with their
-    own agent rules follow them unless I say otherwise.
-13. **Commit messages:** Conventional Commits `type(scope): subject`, ≤50 chars including prefix, imperative, lowercase
-    after prefix, no trailing period, no vague verbs (`update`, `improve`, `enhance`, `address`) or noun stacks, no AI
-    attribution (`Co-Authored-By`, `Generated with`); body (~72 cols, what and why) only when needed (`command_guard.py`
-    checks `-m` commits). Docs follow `no-ai-slop`.
+    change behaviour, plans, a settled decision or a feature doc's "What can break" section don't (fix, note briefly).
+    Repos with their own agent rules follow them unless I say otherwise.
+13. **Commit messages:** Conventional Commits `type(scope): subject` (scope names the component), ≤50 chars including
+    prefix, imperative, lowercase after prefix, no trailing period, no vague verbs (`update`, `improve`, `enhance`,
+    `address`) or noun stacks, no AI attribution (`Co-Authored-By`, `Generated with`); body (~72 cols, what and why)
+    only when needed (`command_guard.py` checks `-m` commits). Docs follow `no-ai-slop`.
 
 ## Docs
 14. **Doc layers.** Repo docs (`README`, `documentations/`) are for someone new to the repo: plain words, what/why,

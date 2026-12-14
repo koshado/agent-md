@@ -1,4 +1,3 @@
-<!-- pending claude review: §3 raises direct-edit cap to ~50 lines and runs fast short-output gates directly -->
 # Orchestrator core
 
 Harness-neutral rules for the `orchestrator` skill. Map the terms below (`lead`, `orchestrator`, `command-tier`,

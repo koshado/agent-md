@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# pending claude review: helper script to gather feature §3.6 / §4 review inputs in one command
 """Gather merge-base, test-modification flag, doc hazard edits and untracked files for review."""
 import argparse
 import json
