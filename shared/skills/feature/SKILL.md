@@ -6,7 +6,7 @@ description: >
   or formatting fix.
 ---
 
-<!-- pending claude review: §3.6/§4 use shared/scripts/review_prep.py; §4 expands self-review to small low-risk changes -->
+<!-- pending claude review: §3.6/§4 use shared/scripts/review_prep.py; §4 logs each reviewer run to review_log.md -->
 # Feature workflow
 
 Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do steps 2 and 3 and report.
@@ -36,7 +36,7 @@ Commit each logical unit once it builds and its tests pass.
 6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>]` (or `git -C <repo> diff --name-status <merge-base> -- <test paths>`) to get `merge-base`, `EXISTING_TESTS_MODIFIED` (any M/D/R on test files or test build registration), `"What can break"` doc edits and untracked files in one call.
 
 ## 4. Review
-- Trivial (comments, typos, formatting, docs) or small, low-risk changes (≤ ~30 changed lines in 1–2 files, no interface, schema, concurrency, safety or existing-test changes, with fast passing tests): self-review.
+- Trivial (comments, typos, formatting, docs; no logic, config or test change): self-review.
 - Otherwise, once the gate is green, spawn `diff-reviewer` with only: the acceptance criteria, the constraints the
   change must keep (interfaces, schemas, patterns) when the plan set any, approved SPEC_CHANGE notes,
   `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>` (committed and uncommitted
@@ -49,6 +49,9 @@ Commit each logical unit once it builds and its tests pass.
 - Fix round: fix the whole class the finding names, not just its line; commit; gate again; a fresh reviewer gets the
   full diff plus the previous findings.
 - An APPROVE covers the diff it saw. If the diff changes afterwards, review again.
+- After triage, append one line per reviewer run to `<agent-md>/review_log.md`:
+  `date | repo | kind (logic, config, interface, build, test, script) | files/lines | verdict | findings that held`.
+  It shows which kinds of change reviews actually catch problems in, so the skip rule can rest on evidence.
 - Re-test only if the review changed code. A scorecard (A+ to F for the touched code on design, performance,
   readability, debuggability and the tokens a typical change there costs; one line each) only when the user asks or
   the change is major.
