@@ -70,6 +70,14 @@ class ReviewPrepTests(unittest.TestCase):
         info = rp.collect(self.repo)
         self.assertEqual(info["what_can_break_modified"], [])
 
+    def test_detects_deleted_hazard_doc_and_renamed_test(self):
+        git(self.repo, "rm", "README.md")
+        git(self.repo, "mv", "tests/test_app.py", "misc_helper.py")
+        info = rp.collect(self.repo)
+        self.assertEqual(info["what_can_break_modified"], ["README.md"])
+        self.assertTrue(info["existing_tests_modified"])
+        self.assertEqual(len(info["modified_test_paths"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,8 @@ def what_can_break_touched(repo, merge_base, md_paths):
             with open("%s/%s" % (repo.rstrip("/"), path), encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
         except OSError:
+            if re.search(r"^-#{1,6}\s+what can break\b", diff, re.IGNORECASE | re.MULTILINE):
+                touched.append(path)
             continue
         section_start = None
         section_end = len(lines) + 1
@@ -92,7 +94,7 @@ def collect(repo, base=None):
         status = parts[0]
         path = parts[-1]
         changed.append("%s %s" % (status, path))
-        if status[0] in ("M", "D", "R") and TEST_PATH_RE.search(path):
+        if status[0] in ("M", "D", "R") and any(TEST_PATH_RE.search(p) for p in parts[1:]):
             modified_tests.append("%s %s" % (status, path))
         if path.lower().endswith(".md"):
             md_files.append(path)
