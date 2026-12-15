@@ -151,6 +151,30 @@ class BxGateTests(unittest.TestCase):
         self.assertEqual(steps[0]["name"], "build-all")
         self.assertNotIn("--target", self.cmake_args(log))
 
+    def test_quick_runs_target_added_by_cmake_change(self):
+        log = self.write_fake_cmake()
+        build_dir = os.path.join(self.ws, "build", "demo_pkg")
+        new_exe = os.path.join(build_dir, "unit_test_new")
+        write_exec(os.path.join(self.ws, "fake_cmake"),
+                   '#!/bin/sh\necho "$@" > %s\n'
+                   'echo "# Target rules for targets named unit_test_new" >> %s/Makefile\n'
+                   'printf \'#!/bin/sh\\necho "[  PASSED  ] 2 tests."\\n\' > %s && chmod +x %s\n'
+                   % (log, build_dir, new_exe, new_exe))
+        os.utime(os.path.join(build_dir, "Makefile"), (1, 1))
+        with open(os.path.join(self.repo, "CMakeLists.txt"), "w", encoding="utf-8") as f:
+            f.write("add_executable(unit_test_new t.cpp)\n")
+        steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        new_step = [s for s in steps if s["name"] == "unit_test_new"]
+        self.assertEqual(len(new_step), 1)
+        self.assertEqual(new_step[0]["output"], ["[  PASSED  ] 2 tests."])
+
+    def test_quick_fails_when_built_binary_is_missing(self):
+        self.write_fake_cmake(targets=("unit_test_gone",))
+        steps, prep = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        self.assertEqual(steps[-1]["name"], "unit_test_gone")
+        self.assertEqual(steps[-1]["returncode"], 1)
+        self.assertIsNone(prep)
+
     def test_quick_runs_newest_copy_from_subdir(self):
         self.write_fake_cmake()
         sub = os.path.join(self.ws, "build", "demo_pkg", "tests", "unit_test_demo")
