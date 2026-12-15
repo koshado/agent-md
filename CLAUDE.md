@@ -8,6 +8,8 @@
    one per block). Reading and editing files is fine.
 2. **Surface, don't guess.** State assumptions. If a request reads two ways, list both. If a simpler approach exists,
    say so. If something doesn't add up, stop and ask. A file, recording or dataset name proves nothing; check the data.
+   A claim about how code behaves names the symbol and path:line you read; mark what you didn't read [inferred]. A
+   claim about what runs also names the launch or config file that wires it in, or says nothing does.
 3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the question,
    options, your pick and what each option changes.
 4. **Matter-of-fact errors.** State location, expected vs. actual, cause, then fix.
