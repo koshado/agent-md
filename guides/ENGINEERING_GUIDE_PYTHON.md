@@ -11,13 +11,14 @@ them and how they were vetted.
 - **Limits:** where the rule stops applying.
 
 Sources are in brackets. **[added]** marks points that come from field practice rather than a listed source.
-Examples assume Python 3.10 or later and leave out the obvious imports (`numpy as np`, `pandas as pd`, `torch`,
-`yaml`, `pathlib.Path`).
+Examples stay compatible with Python 3.8+ (add `from __future__ import annotations` when using `|` type hints on
+older targets) and leave out the obvious imports (`numpy as np`, `pandas as pd`, `torch`, `yaml`, `pathlib.Path`).
 
 ## Scope
 
-- **Target system:** offline Python. That means training, evaluation, dataset building and data tooling. Nothing here
-  runs on the robot, so speed matters for iteration, not for deadlines.
+- **Target system:** offline Python. That means training, evaluation, dataset building, interactive annotation/review
+  tools and workflow scripts. Nothing here runs on the robot, so speed matters for human responsiveness and iteration,
+  not for hard deadlines.
 - **What the models are for:** they are exported (for example TorchScript or ONNX) and run in a native runtime on the
   robot. That code is written and maintained separately.
 - **The data:** it comes from real sensors. Datasets are often small, collected over few sessions, and mixed across
@@ -73,7 +74,8 @@ import numpy as np
 def test_preprocessing_matches_deployed(reference_frames, deployed_tensors):
     """deployed_tensors were written by the native runner for the same recorded frames."""
     assert len(reference_frames) > 0
-    for frame, expected in zip(reference_frames, deployed_tensors, strict=True):
+    assert len(reference_frames) == len(deployed_tensors)
+    for frame, expected in zip(reference_frames, deployed_tensors):
         np.testing.assert_allclose(preprocess(frame), expected, atol=1e-3)
 ```
 
@@ -454,7 +456,7 @@ class TrainConfig(BaseModel):
     seed: int = 0
 
 config = TrainConfig.model_validate(yaml.safe_load(path.read_text()))  # unknown key or bad type -> ValidationError
-sweep = [TrainConfig.model_validate(config.model_dump() | {"learning_rate": lr}) for lr in (1e-3, 3e-4)]
+sweep = [TrainConfig.model_validate({**config.model_dump(), "learning_rate": lr}) for lr in (1e-3, 3e-4)]
 ```
 Pydantic's `model_copy(update=...)` skips validation. That is why the sweep validates a new dict instead.
 
@@ -547,6 +549,10 @@ are views of the same memory.
 
 **How.**
 - Manage resources with `with` statements and `contextlib`.
+- For user-authored files (annotations, labels, configs), write to a temporary file in the same directory, call
+  `flush()` and `os.fsync()`, then `os.replace()` so a crash or interrupt never leaves a truncated file.
+- Never use truthiness on NumPy arrays (`if not arr:` raises `ValueError` on multi-element arrays); check
+  `arr is None or arr.size == 0`.
 - Never use a mutable default argument; default to `None` and create the value inside.
 - Call `.copy()` when you mean a copy of an array. For a nested dict or config, `.copy()` is shallow: use
   `copy.deepcopy`, or derive a new validated config (§3.1).
@@ -589,6 +595,8 @@ untested.
 **How.**
 - Once an experiment is decided, delete the losing branch in its own commit. A flag with only one value still in
   use is dead code.
+- Prefer append-only, data-driven config structures over accumulating one-off boolean flags or hard-coding today's
+  model list.
 - Version control keeps the history. Each shipped model's tagged commit, dataset snapshot and lock file (§1.2)
   rebuild it.
 
@@ -850,9 +858,11 @@ quality, and stability needs the safety nets to keep up.
   mutation testing to find weak ones.
 - **Specify precisely [Perry 2023, observational; added].** Give the tool exact instructions, function
   signatures, data shapes and units.
-- **Write the rules where tools and people both read them [added].** Keep the conventions, the commands and the
-  evaluation protocol in the repository. Enforce what you can in CI: type checks, the parity test, the leakage check
-  on splits.
+- **Write the rules where tools and people both read them [added].** Keep commands and evaluation protocols in the
+  repository, and push checkable rules into deterministic scripts, hooks or CI (type checks, version-compat AST checks,
+  parity tests, split-leakage checks) rather than long prose. Give coding agents a short, high-signal rules card of
+  non-default conventions and recurring mistakes (such as `CODING_RULES.md`) instead of loading a full reference guide
+  on every edit, and pair fast local checks with tiered review.
 
 ---
 
