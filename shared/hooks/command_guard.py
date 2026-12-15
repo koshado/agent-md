@@ -214,7 +214,10 @@ def check_git(args):
     if sub == "reset" and "--hard" in sub_args:
         return "Never run `git reset --hard`; give the exact command to the user."
     if sub == "branch" and ("--delete" in sub_args or has_short_flag(sub_args, ("d", "D"))):
-        return "Never delete branches (`git branch -d/-D`); give the exact command to the user."
+        # -d refuses an unmerged branch, so only force (-D, -f) and remote-tracking (-r) deletes stay the user's.
+        if has_short_flag(sub_args, ("D", "f", "r")) or "--remotes" in sub_args:
+            return "Never force-delete branches (`git branch -D`); give the exact command to the user."
+        return None
     if sub == "stash" and sub_args and sub_args[0] in ("drop", "clear"):
         return "Never run `git stash %s`; give the exact command to the user." % (sub_args[0],)
     if sub == "commit":

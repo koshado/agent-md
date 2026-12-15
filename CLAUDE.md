@@ -1,7 +1,7 @@
 ## Working with me
 1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Never
-   run `push` (don't remind me to), `sudo`, or anything that deletes or rewrites work or history (`rm -r`, `dd`, `mkfs`,
-   `branch -d/-D`, `reset --hard`, `clean`, `restore`/`checkout` of files, `stash drop`, `rebase`, `--force`);
+   run `push` (the `feature` skill says when the base is ready to push), `sudo`, or anything that deletes or rewrites
+   work or history (`rm -r`, `dd`, `mkfs`, `branch -D` (`branch -d` after merge-back is fine), `reset --hard`, `clean`, `restore`/`checkout` of files, `stash drop`, `rebase`, `--force`);
    `command_guard.py` blocks the listed ones. Switch branches with `git switch`. For everything else (push, installs,
    training, qualitative/runtime/hardware checks): give me the exact command (full absolute paths, no shell variables,
    one per block). Reading and editing files is fine.

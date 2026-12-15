@@ -66,9 +66,10 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("echo ok & git push", "`git push`")
         self.assert_denied("echo ok |& git push", "`git push`")
         self.assert_denied("git -C /repo push origin main", "`git push`")
-        self.assert_denied("git branch -d feat/x", "branch")
         self.assert_denied("git branch -D feat/x", "branch")
-        self.assert_denied("git branch --delete feat/x", "branch")
+        self.assert_denied("git branch -df feat/x", "branch")
+        self.assert_denied("git branch -d -r origin/feat/x", "branch")
+        self.assert_denied("git branch --delete --force feat/x", "--force")
         self.assert_denied("git reset --hard HEAD~1", "`git reset --hard`")
         self.assert_denied("git clean -fd", "`git clean`")
         self.assert_denied("git restore foo.py", "`git restore`")
@@ -80,6 +81,8 @@ class CommandGuardTests(unittest.TestCase):
     def test_allows_safe_git_reset_and_branch_list(self):
         self.assert_allowed("git reset HEAD foo.py")
         self.assert_allowed("git branch -a")
+        self.assert_allowed("git branch -d feat/x")
+        self.assert_allowed("git -C /repo branch --delete feat/x")
         self.assert_allowed("git stash list")
         self.assert_allowed("git stash push -m 'wip'")
 
