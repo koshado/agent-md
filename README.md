@@ -12,7 +12,7 @@ symlink at the path it expects.
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
 | `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.6 / §4) |
-| `shared/scripts/bx_gate.py` | one-command `zmq_ws` gate (syntax, `bxbuild`, unit tests, `review_prep`) |
+| `shared/scripts/bx_gate.py` | `zmq_ws` gate: `--quick` per commit (test targets and tests), full once per branch (`bxbuild`, tests, `review_prep`) |
 | `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
 | `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
