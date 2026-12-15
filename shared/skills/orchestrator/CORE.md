@@ -3,8 +3,8 @@
 Harness-neutral rules for the `orchestrator` skill. Map the terms below (`lead`, `orchestrator`, `command-tier`,
 `mid-tier`, `top-tier`, `reviewer`, `searcher`, peer messaging, workspaces) using the harness table in `SKILL.md`.
 
-If the mode or workstream is unclear, ask. Each code change follows the `feature` skill: the orchestrator owns gate
-re-run, review and triage; workers implement.
+If the mode or workstream is unclear, ask. Each code change follows the `feature` skill: the orchestrator owns the
+full gate, review and triage; workers implement and run quick checks.
 
 **Lead start:** before anything else, read `<ws>/src/md_files/handover/lead.md` (§7), whether or not the start prompt
 names it. In your first reply, ask the user the open decisions tagged "blocks <session>". Once those are answered (or
@@ -40,25 +40,21 @@ Do it yourself only for:
   still run `feature` §3–§4, and edits touching shared interfaces, schemas, concurrency/locks or build files never skip
   full checks. If a direct edit fails a build or test, or starts pulling in other files, stop and hand it to a worker.
 
-Spawn a worker for everything else: any change entering the `feature` edit-build-test loop, independent pieces that can
-run in parallel, and jobs whose reading or output would flood your context (long builds, a wide search via `searcher`).
+Spawn a worker for everything else: any change entering the `feature` edit-and-test loop, independent pieces that can
+run in parallel, and jobs whose reading would flood your context (a wide search via `searcher`). Run long builds and
+gates yourself in the background, with the output cut to the tally and the failing lines.
 
 Pick the worker's tier from the task; the first match wins, and when unsure take the stronger tier:
-1. **Command-tier:** noisy fixed command sequences with no judgement, such as long builds or an independent gate re-run
-   for a separate code worker (`feature` §3). Never edits files, code or tests. Run fast, short-output gates and short
-   git commands (branch switch, merge) directly instead of spawning a worker.
+1. **Command-tier:** noisy fixed command sequences with no judgement whose output no script summarises. Never edits
+   files, code or tests. Run gates and short git commands (branch switch, merge) directly instead of spawning a worker.
 2. **Top-tier:** the task has any of: a port; a design choice still open; debugging an unknown root cause (the worker
    finds and fixes it); concurrency or timing; an interface, schema or message format another component reads; a
    multi-module change unless module boundaries are fixed in the brief; vehicle-facing or safety-relevant code; a
    rewrite of an existing test; an acceptance criterion you can't state as an observable check.
 3. **Mid-tier:** everything else: code changes and new tests inside one module (or across modules with fixed
-   boundaries), root cause known, every acceptance criterion observable, the gate commands known.
+   boundaries), root cause known, every acceptance criterion observable, the check commands known.
 
 One code worker per change. Always spawn a fresh reviewer for each review round.
-
-A gate-rerun worker's brief: the exact commands, and: on any failed build or test, stop, change nothing, and report the
-exit code and failing lines word for word; on pass, report the exit code and the build or test tool's summary line word
-for word.
 
 A code worker sees nothing of your conversation or memory (unless forked); the brief is all else it knows. Keep briefs
 detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to
@@ -73,8 +69,8 @@ SCOPE: <allowed files or modules; outside this, stop and report>
 CONSTRAINTS: <interfaces, schemas, message formats and patterns to keep; module to extend (global "Extend before you add" rule); touched rules from memory or open-work lists>
 ACCEPTANCE: <observable checks>
 TESTS: <required test cases, edge cases and invariants>
-GATE: <exact build and test commands (feature §3)>
-RULES: commit each logical unit once it builds and passes; don't spawn extra agents unless you are an orchestrator; never change an existing test's expectation; stop after 3 failed gate runs without shrinking the failure set (or 5 failed runs total on one unit) with command, failing lines and what you tried; report back to your caller in under 200 words (done or not, commits made, gate tally with the test tool's summary line word for word, open questions).
+CHECKS: <exact quick check commands per commit (feature §2); the orchestrator runs the full gate>
+RULES: commit each logical unit once its quick checks pass; don't spawn extra agents unless you are an orchestrator; never change an existing test's expectation; stop after 3 failed check runs without shrinking the failure set (or 5 failed runs total on one unit) with command, failing lines and what you tried; report back to your caller in under 200 words (done or not, commits made, check tally with the test tool's summary line word for word, open questions).
 ```
 
 Fix-round message (message the same worker; never paste raw `diff-reviewer` output):
@@ -84,13 +80,13 @@ FIX ROUND <n>:
 FIX (whole defect class, not only the cited line):
 - <file:line>: <triaged, confirmed BLOCKER/MAJOR (plus any chosen MINOR) and required fix>
 DO NOT TOUCH: <PRE_EXISTING or dropped items>
-GATE: <exact commands; commit and report in under 200 words>
+CHECKS: <exact quick check commands; commit and report in under 200 words>
 ```
 
 **Escalation ladder (overrides `feature` §3's 3-fix `DESIGN_FLAW` cap and §6's 2-loop stop for workers):**
-- **Independent gate fails after worker reports green:** send the failing lines back to that worker and count the
-  failure toward its stuck cap.
-- **Stuck worker** (hits 3 failed gate runs without shrinking failures, or 5 failed runs total on one unit): if the cause
+- **Full gate fails after the worker's quick checks passed:** send the failing lines back to that worker and count
+  the failure toward its stuck cap.
+- **Stuck worker** (3 failed check runs without shrinking failures, or 5 failed runs total on one unit): if the cause
   is a real `DESIGN_FLAW`, stop and escalate (§6: through the lead when one runs, else the user). If the brief missed a
   constraint, send one new brief naming the cause. If it stops again, hand a mid-tier worker's task to a fresh top-tier
   worker; escalate a top-tier worker's task (§6).
