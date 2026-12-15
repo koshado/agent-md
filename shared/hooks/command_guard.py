@@ -131,13 +131,13 @@ def has_short_flag(args, chars):
     return False
 
 
-def has_long_option(args, *options):
-    """True if an arg before `--` is one of `options` or an abbreviation git accepts (5+ chars, e.g. --forc)."""
+def has_long_option(args, *options, min_len=5):
+    """True if an arg before `--` is one of `options` or an abbreviation git accepts (`min_len`+ chars)."""
     for a in args:
         if a == "--":
             break
         name = a.split("=", 1)[0]
-        if len(name) >= 5 and any(opt.startswith(name) for opt in options):
+        if len(name) >= min_len and any(opt.startswith(name) for opt in options):
             return True
     return False
 
@@ -224,7 +224,7 @@ def check_git(args):
         return "Never run `git checkout`; use `git switch` for branches and never overwrite files."
     if sub == "reset" and "--hard" in sub_args:
         return "Never run `git reset --hard`; give the exact command to the user."
-    if sub == "branch" and (has_long_option(sub_args, "--delete") or has_short_flag(sub_args, ("d", "D"))):
+    if sub == "branch" and (has_long_option(sub_args, "--delete", min_len=3) or has_short_flag(sub_args, ("d", "D"))):
         # -d refuses an unmerged branch, so only force (-D, -f) and remote-tracking (-r) deletes stay the user's.
         if has_short_flag(sub_args, ("D", "f", "r")) or has_long_option(sub_args, "--force", "--remotes"):
             return "Never force-delete branches (`git branch -D`); give the exact command to the user."

@@ -73,6 +73,8 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git branch -d --forc feat/x", "branch")
         self.assert_denied("git branch --dele --remotes origin/x", "branch")
         self.assert_denied("git branch -d --rem origin/x", "branch")
+        self.assert_denied("git branch --de -f feat/x", "branch")
+        self.assert_denied("git branch --d --forc feat/x", "branch")
         self.assert_denied("git reset --hard HEAD~1", "`git reset --hard`")
         self.assert_denied("git clean -fd", "`git clean`")
         self.assert_denied("git restore foo.py", "`git restore`")
@@ -86,6 +88,7 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("git branch -a")
         self.assert_allowed("git branch -d feat/x")
         self.assert_allowed("git -C /repo branch --delete feat/x")
+        self.assert_allowed("git branch --de feat/x")
         self.assert_allowed("git stash list")
         self.assert_allowed("git stash push -m 'wip'")
 
