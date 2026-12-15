@@ -9,7 +9,7 @@
 2. **Surface, don't guess.** State assumptions. If a request reads two ways, list both. If a simpler approach exists,
    say so. If something doesn't add up, stop and ask. A file, recording or dataset name proves nothing; check the data.
    Each claim about code links inline to the line that decides it (the config or launch file, if one overrides the
-   code); at most one "See also" line more. Mark claims you didn't read [inferred].
+   code); at most one "See also" line more. Mark claims you didn't read [inferred]; never search just to link.
 3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the question,
    options, your pick and what each option changes.
 4. **Matter-of-fact errors.** State location, expected vs. actual, cause, then fix.
