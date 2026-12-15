@@ -414,6 +414,10 @@ Mixing them either crashes the robot on noise, or hides bugs behind error handli
 **How.**
 - **Outside input gets handled:** sensor frames, messages, files, configuration.
   - Validate it, including every size before reading.
+  - Check `std::isfinite()` on external floats before range checks or narrowing casts: `x > 0` passes `+inf` (YAML
+    `.inf`) and `!(x < 0)` passes `NaN`.
+  - Verify third-party parser behaviour: some throw on type mismatch, and C-style parsers (`sscanf`, `tinyxml2`) accept
+    trailing text after a number.
   - Report it once.
   - Return an empty or error result.
 - **A broken internal invariant stops the process,** because continuing on a corrupted state is unsafe. Use an
@@ -636,7 +640,8 @@ thermal limits. When inference dominates, CPU micro-tuning moves nothing.
 
 **How.**
 - Profile on the board, with the vendor's GPU and system tools plus `perf`.
-- Look at GPU time, GPU memory and transfers before CPU time.
+- Look at GPU time, GPU memory and transfers before CPU time, but still budget operation counts on CPU perception and
+  planning searches (for example, brute-force candidate sweeps over hundreds of contour points per frame).
 - Microbenchmarks prevent regressions, but check that their input resembles real frames.
 
 ### 4.3 Look at every resource, and at waiting [Gregg]
@@ -789,6 +794,10 @@ immutable snapshots, such as `std::shared_ptr<const Result>`, rather than sharin
   bounded FIFO, and raise an alarm on overflow instead of dropping silently.
 - Count drops and report the rate periodically. A drop is expected; an unseen drop rate is not.
 - Set middleware queue depths on purpose, not by default.
+- Size framing and wire buffers strictly larger than one maximum message (headroom for headers and a second queued
+  message); an exact-fit buffer can spin or disconnect at peak payload size.
+- Never silently truncate mixed-priority fixed-cap outputs (such as draw lists): log when full and prioritise rather
+  than letting one source crowd out another.
 - In deterministic replay (§1.4), switch the policy to "process everything", so results are reproducible.
 
 **Example.**
@@ -1071,9 +1080,11 @@ quality, and stability needs the safety nets to keep up.
 - **Specify precisely [Perry 2023, observational; added].** Give the tool exact instructions, the function
   signatures and the constraints: units, error policy, threading, target standard. Be more careful with cross-cutting changes in a large codebase
   whose unwritten conventions the tool can't see.
-- **Write the rules where tools and people both read them [added].** Keep the coding standard, the architecture and
-  dependency rules and the build and test commands in the repository. Better still, enforce them in the build (§2.5
-  levels, §3.10 warnings and hardening): a check the build runs binds AI output and people alike.
+- **Write the rules where tools and people both read them [added].** Keep architecture rules and build/test commands in
+  the repository, and move every checkable rule into deterministic scripts, hooks or compiler flags (§2.5 levels, §3.10
+  warnings and hardening) rather than long prose. Give coding agents a short, high-signal rules card of non-default
+  conventions and recurring mistakes (such as `CODING_RULES.md`) instead of loading a full reference guide on every
+  edit, and pair fast local checks with tiered review.
 
 ---
 

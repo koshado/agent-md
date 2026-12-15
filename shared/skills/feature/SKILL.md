@@ -13,7 +13,7 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
   unchanged, shown by a before/after replay (§5).
-- Read the engineering-guide sections the change touches.
+- Read `guides/CODING_RULES.md` (the sections the change touches).
 - Other sessions may share the repo's checkout, and a branch switch moves it for all of them. If
   `git -C <repo> status` shows changes you didn't make, or another session works in that repo, coordinate first
   (through the lead when one runs). Then `git -C <repo> switch -c <type>/<topic>`.
@@ -107,5 +107,5 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
   checks would not catch; how to revert (the merge commit, plus any deployed artifact to roll back); whether the base
   was pushed (or why not).
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
-  model didn't have in front of it, and propose where to fix it at the source (a guide section, the feature doc's
-  "What can break" section, a GEMINI.md / CLAUDE.md line, a lint rule). The user decides.
+  model didn't have in front of it, and propose where to fix it at the source (a rule in `guides/CODING_RULES.md`, the
+  feature doc's "What can break" section, a GEMINI.md / CLAUDE.md line, a `review_prep.py` check). The user decides.

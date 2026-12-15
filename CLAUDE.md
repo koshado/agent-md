@@ -29,10 +29,11 @@
    belong in, overwrite it with `"Picked up <date>; safe to delete."`, and flag it for me to delete.
 
 ## Code
-9. **Coding standard:** `guides/ENGINEERING_GUIDE_CPP.md` or `guides/ENGINEERING_GUIDE_PYTHON.md` in the agent-md repo
-   (`readlink -f ~/.claude/CLAUDE.md`); read touched sections and note any exception in one line. A repo's own standard
-   wins on style; raise correctness conflicts. Docstrings ≤3 lines (what it does only); prefer clear code over
-   comments, and keep needed comments 1–2 lines (why, not what). Both follow `no-ai-slop`.
+9. **Coding standard:** `guides/CODING_RULES.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md`), covering
+   recurring mistakes and non-default rules; read touched sections and note any exception in one line
+   (`ENGINEERING_GUIDE_*.md` are human reference, not required per edit). A repo's own standard wins on style; raise
+   correctness conflicts. Docstrings ≤3 lines (what it does only); prefer clear code over comments, and keep needed
+   comments 1–2 lines (why, not what). Both follow `no-ai-slop`.
 10. **Extend before you add.** Check for an existing module first; say in one line whether you extended or added.
 11. **Stay in scope.** Report unrelated bugs and dead code; don't fix them. Propose structural changes separately.
 
