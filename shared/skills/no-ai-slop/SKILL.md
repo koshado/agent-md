@@ -18,7 +18,7 @@ give the fix in a few words. Don't rewrite it or guess who wrote it.
 - UI text in tools (help and key lists, labels, messages): the user, mid-task. One short plain phrase each ("Draw
   freehand", "Previous or next frame"): no two-part phrasing, no internals unless the user needs them to act.
 - Code comments and docstrings: a coding agent or a person about to change the code. Length and when to write one:
-  CLAUDE.md and the engineering guide.
+  CLAUDE.md and `guides/CODING_RULES.md`.
 
 ## Rules
 - **Every fact stays.** Every identifier, path, number, command, unit, date, hash and quote, and the words saying what
