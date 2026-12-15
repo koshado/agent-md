@@ -93,8 +93,8 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
 - Push: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero:
   `git -C <repo> push origin <base>`. Otherwise merge `origin/<base>` into the base, gate again, review the merge
   (conflict resolutions and how the incoming changes meet ours, not the whole branch again), then push. If that gate
-  or review fails, fix it on a new branch from the base, or stop for the user. Don't push when the user said not to;
-  push a feature branch only when someone needs it on the remote.
+  or review fails, fix it on a new branch from the base, or stop for the user. Don't push when the user said not to.
+  Push only base branches after merge-back, or a new dev branch when the user asks for one; never a feature branch.
 - Conflicts: resolve them when the code, commits and docs make both sides' intent clear; otherwise
   `git merge --abort` and bring it to the user. Never force-push, force-delete a branch or rewrite history.
 - Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and

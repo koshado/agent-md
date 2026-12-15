@@ -33,7 +33,8 @@ wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with 
 `[ -f "$HOME/.claude/hooks/command_guard.py" ] && python3 "$HOME/.claude/hooks/command_guard.py" || echo '{}'`.
 
 `command_guard.py` checks each command segment and the command inside `bash/sh/zsh -c`. It does not see commands run
-through `find -exec`, `xargs` or `eval`; CLAUDE.md rule 1 still covers those.
+through `find -exec`, `xargs` or `eval`; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>`
+for base and dev branches but can't see a force-push mapping already stored in a repo's git config.
 
 The orchestrator skill shares its workflow rules in `shared/skills/orchestrator/CORE.md`; each harness keeps a thin
 `SKILL.md` wrapper for its own frontmatter, models, tools and messaging. The agents (`diff-reviewer`, `Explore`) are
