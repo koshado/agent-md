@@ -208,6 +208,21 @@ def check_commit_messages(sub_args):
     return None
 
 
+PUSH_SAFE_FLAGS = frozenset({"-q", "--quiet", "-v", "--verbose", "-u", "--set-upstream"})
+
+
+def check_push(sub_args):
+    """Allow `git push <remote> <branch>`: one named branch, no force, delete, rename or bulk options."""
+    rest = [a for a in sub_args if a not in PUSH_SAFE_FLAGS]
+    if any(a.startswith("-") for a in rest):
+        return "Push takes no force, delete, --all, --mirror or --tags options; give the exact command to the user."
+    if len(rest) != 2:
+        return "Push names the remote and one branch: `git push origin <branch>`."
+    if ":" in rest[1] or rest[1].startswith("+"):
+        return "Push a branch by name, never a `:` or `+` refspec; give the exact command to the user."
+    return None
+
+
 def check_git(args):
     sub, sub_args = parse_git_subcommand(args)
     if not sub:
@@ -215,7 +230,7 @@ def check_git(args):
     if any(a in ("--force", "--force-with-lease") for a in args):
         return "Never run git with `--force`; give the exact command to the user."
     if sub == "push":
-        return "Never run `git push`; give the exact command to the user."
+        return check_push(sub_args)
     if sub == "restore" and "--staged" in sub_args and not any(a in ("--worktree", "-W") for a in sub_args):
         return None
     if sub in ("rebase", "clean", "restore"):

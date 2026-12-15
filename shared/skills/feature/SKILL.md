@@ -85,17 +85,18 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
 - Deploy targets: name any risk for the oldest target and give the commands that check it there.
 - Never call a change verified beyond the checks that ran.
 
-## 6. Merge back, push-ready, or stop for the user
+## 6. Merge back and push, or stop for the user
 - Merge back once the gate is green, the review approves and nothing waits on the user. If the local base moved,
   merge it into the branch; gate again only if the merged-in changes touch what the change builds or tests. Then
   `git -C <repo> switch <base>`, `git -C <repo> merge --no-ff <type>/<topic>` and
   `git -C <repo> branch -d <type>/<topic>`.
-- Push-ready: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero: the base is
-  ready; give the user the push command for the base branch. Otherwise merge `origin/<base>` into the base, gate
-  again, review the merge (conflict resolutions and how the incoming changes meet ours, not the whole branch again),
-  then report it ready. If that gate or review fails, fix it on a new branch from the base, or stop for the user.
+- Push: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero:
+  `git -C <repo> push origin <base>`. Otherwise merge `origin/<base>` into the base, gate again, review the merge
+  (conflict resolutions and how the incoming changes meet ours, not the whole branch again), then push. If that gate
+  or review fails, fix it on a new branch from the base, or stop for the user. Don't push when the user said not to;
+  push a feature branch only when someone needs it on the remote.
 - Conflicts: resolve them when the code, commits and docs make both sides' intent clear; otherwise
-  `git merge --abort` and bring it to the user. Never push, force-delete a branch or rewrite history.
+  `git merge --abort` and bring it to the user. Never force-push, force-delete a branch or rewrite history.
 - Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and
   open-work lists don't settle; a check only they can judge; a SPEC_CHANGE or DESIGN_FLAW; a second
   CHANGES_REQUIRED; or ESCALATE_ARCHITECTURE.
@@ -104,7 +105,7 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
 - What changed; the commits and whether they're merged; the gate tally; the review verdict and each finding's fate
   (fixed, reviewer wrong, intentional, not worth it); the checks that ran and those left to the user; what these
   checks would not catch; how to revert (the merge commit, plus any deployed artifact to roll back); whether the base
-  is ready to push, with the push command.
+  was pushed (or why not).
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
   model didn't have in front of it, and propose where to fix it at the source (a guide section, the feature doc's
   "What can break" section, a GEMINI.md / CLAUDE.md line, a lint rule). The user decides.

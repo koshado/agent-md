@@ -62,10 +62,19 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("mkfs.ext4 /dev/sdb1", "mkfs")
 
     def test_denies_forbidden_git(self):
-        self.assert_denied("git push", "`git push`")
-        self.assert_denied("echo ok & git push", "`git push`")
-        self.assert_denied("echo ok |& git push", "`git push`")
-        self.assert_denied("git -C /repo push origin main", "`git push`")
+        self.assert_denied("git push", "git push origin")
+        self.assert_denied("echo ok & git push", "git push origin")
+        self.assert_denied("echo ok |& git push", "git push origin")
+        self.assert_denied("git push origin main:dev", "refspec")
+        self.assert_denied("git push origin :main", "refspec")
+        self.assert_denied("git push origin +main", "refspec")
+        self.assert_denied("git push --all origin", "no force")
+        self.assert_denied("git push --mirror origin", "no force")
+        self.assert_denied("git push -d origin main", "no force")
+        self.assert_denied("git push --delete origin main", "no force")
+        self.assert_denied("git push --tags origin main", "no force")
+        self.assert_denied("git push -f origin main", "no force")
+        self.assert_denied("git push origin main dev", "one branch")
         self.assert_denied("git branch -D feat/x", "branch")
         self.assert_denied("git branch -df feat/x", "branch")
         self.assert_denied("git branch -d -r origin/feat/x", "branch")
@@ -82,6 +91,11 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git stash drop", "`git stash drop`")
         self.assert_denied("git rebase main", "`git rebase`")
         self.assert_denied("git tag -a v1 --force", "`--force`")
+
+    def test_allows_named_base_branch_push(self):
+        self.assert_allowed("git -C /repo push origin main")
+        self.assert_allowed("git push -q origin dev_zmq")
+        self.assert_allowed("git push -u origin feat/x")
 
     def test_allows_safe_git_reset_and_branch_list(self):
         self.assert_allowed("git reset HEAD foo.py")

@@ -1,11 +1,11 @@
 ## Working with me
-1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Never
-   run `push` (the `feature` skill says when the base is ready to push), `sudo`, or anything that deletes or rewrites
-   work or history (`rm -r`, `dd`, `mkfs`, `branch -D` (`branch -d` after merge-back is fine), `reset --hard`,
-   `clean`, `restore`/`checkout` of files, `stash drop`, `rebase`, `--force`); `command_guard.py` blocks the listed
-   ones. Switch branches with `git switch`. For everything else (push, installs, training, qualitative/runtime/hardware
-   checks): give me the exact command (full absolute paths, no shell variables, one per block). Reading and editing
-   files is fine.
+1. **I run terminal commands, except builds, fast tests, offline replays with a measurable pass/fail, and git.** Push
+   work once it has passed the skills and these rules, unless I say otherwise. Never run `sudo`, a force or delete
+   push, or anything that deletes or rewrites work or history (`rm -r`, `dd`, `mkfs`, `branch -D` (`branch -d` after
+   merge-back is fine), `reset --hard`, `clean`, `restore`/`checkout` of files, `stash drop`, `rebase`, `--force`);
+   `command_guard.py` blocks the listed ones. Switch branches with `git switch`. For everything else (installs,
+   training, qualitative/runtime/hardware checks): give me the exact command (full absolute paths, no shell variables,
+   one per block). Reading and editing files is fine.
 2. **Surface, don't guess.** State assumptions. If a request reads two ways, list both. If a simpler approach exists,
    say so. If something doesn't add up, stop and ask. A file, recording or dataset name proves nothing; check the data.
 3. **Plain words.** Never cite a bare ID, hash or path without saying what it is. A decision request gives the question,
