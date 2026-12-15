@@ -97,13 +97,28 @@ class BxGateTests(unittest.TestCase):
         self.assertEqual(steps[0]["returncode"], 1)
         self.assertIsNone(prep)
 
-    def write_fake_cmake(self):
+    def write_fake_cmake(self, targets=("unit_test_demo",)):
         log = os.path.join(self.ws, "cmake_args.log")
         fake = os.path.join(self.ws, "fake_cmake")
-        write_exec(fake, '#!/bin/sh\necho "$@" > %s\necho "[100%%] Built target unit_test_demo"\n' % log)
-        with open(os.path.join(self.ws, "build", "demo_pkg", "CMakeCache.txt"), "w", encoding="utf-8") as f:
+        write_exec(fake, '#!/bin/sh\necho "$@" > %s\necho "[100%%] Built target all"\n' % log)
+        build_dir = os.path.join(self.ws, "build", "demo_pkg")
+        with open(os.path.join(build_dir, "CMakeCache.txt"), "w", encoding="utf-8") as f:
             f.write("CMAKE_COMMAND:INTERNAL=%s\n" % fake)
+        with open(os.path.join(build_dir, "Makefile"), "w", encoding="utf-8") as f:
+            f.write("".join("# Target rules for targets named %s\n\n" % t for t in targets))
         return log
+
+    def cmake_args(self, log):
+        with open(log, encoding="utf-8") as f:
+            return f.read().split()
+
+    def fake_proc_with_build(self):
+        fake_proc = tempfile.mkdtemp(prefix="fake_proc_")
+        self.addCleanup(shutil.rmtree, fake_proc, True)
+        os.makedirs(os.path.join(fake_proc, "4242"))
+        with open(os.path.join(fake_proc, "4242", "cmdline"), "wb") as f:
+            f.write(("%s/build/bxmw/bxtool_build\x00build\x00vision\x00" % self.ws).encode())
+        return fake_proc
 
     def test_quick_builds_only_test_targets_and_skips_review_prep(self):
         log = self.write_fake_cmake()
@@ -111,24 +126,50 @@ class BxGateTests(unittest.TestCase):
         self.assertEqual([s["name"] for s in steps], ["build-tests", "unit_test_demo", "py:tests"])
         self.assertTrue(all(s["returncode"] == 0 for s in steps))
         self.assertIsNone(prep)
-        with open(log, encoding="utf-8") as f:
-            args = f.read().split()
+        args = self.cmake_args(log)
         self.assertEqual(args[:2], ["--build", os.path.join(self.ws, "build", "demo_pkg")])
-        self.assertIn("--target", args)
-        self.assertIn("unit_test_demo", args)
+        self.assertEqual(args[-2:], ["--target", "unit_test_demo"])
 
-    def test_quick_refuses_unconfigured_build_tree(self):
+    def test_quick_refuses_missing_build_tree(self):
+        shutil.rmtree(os.path.join(self.ws, "build", "demo_pkg"))
         with self.assertRaises(RuntimeError):
             bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+
+    def test_quick_builds_all_and_warns_without_test_targets(self):
+        log = self.write_fake_cmake(targets=())
+        steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        self.assertEqual(steps[0]["name"], "build-all")
+        self.assertNotIn("--target", self.cmake_args(log))
+        self.assertTrue(steps[0]["output"][-1].startswith("WARN: no unit_test_* target"))
+
+    def test_quick_builds_all_when_cmake_files_changed(self):
+        log = self.write_fake_cmake()
+        os.utime(os.path.join(self.ws, "build", "demo_pkg", "Makefile"), (1, 1))
+        with open(os.path.join(self.repo, "CMakeLists.txt"), "w", encoding="utf-8") as f:
+            f.write("add_executable(unit_test_new t.cpp)\n")
+        steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        self.assertEqual(steps[0]["name"], "build-all")
+        self.assertNotIn("--target", self.cmake_args(log))
 
     def test_quick_runs_newest_copy_from_subdir(self):
         self.write_fake_cmake()
         sub = os.path.join(self.ws, "build", "demo_pkg", "tests", "unit_test_demo")
         write_exec(sub, '#!/bin/sh\necho "[  PASSED  ] 1 test."\n')
-        old = os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo")
-        os.utime(old, (1, 1))
+        os.utime(os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo"), (1, 1))
         steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
         self.assertEqual(steps[1]["output"], ["[  PASSED  ] 1 test."])
+
+    def test_quick_and_full_refuse_while_bxbuild_runs(self):
+        self.write_fake_cmake()
+        fake_proc = self.fake_proc_with_build()
+        for quick in (True, False):
+            with self.assertRaises(RuntimeError):
+                bg.run_gate("demo_pkg", self.ws, base="main", quick=quick, proc_root=fake_proc)
+
+    def test_full_gate_keeps_syntax_check_for_bxmw(self):
+        os.makedirs(os.path.join(self.ws, "src", "bxmw"))
+        steps, _ = bg.run_gate("bxmw", self.ws, base="main", do_test=False, proc_root=None)
+        self.assertEqual([s["name"] for s in steps], ["syntax", "build"])
 
     def test_no_build_warns_on_binary_older_than_sources(self):
         exe = os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo")

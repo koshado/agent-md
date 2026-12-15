@@ -125,6 +125,25 @@ class ReviewPrepTests(unittest.TestCase):
             git(self.repo, "add", "node.cpp")
             self.assertEqual(rp.collect(self.repo)["review_tier"], tier, "%d C++ lines" % count)
 
+    def test_file_and_code_caps_set_tier(self):
+        with open(os.path.join(self.repo, "tests", "test_node.py"), "w", encoding="utf-8") as f:
+            f.write("assert 1\n")
+        git(self.repo, "add", "tests/test_node.py")
+        for i in range(rp.CPP_SELF_MAX_FILES + 1):
+            with open(os.path.join(self.repo, "n%d.cpp" % i), "w", encoding="utf-8") as f:
+                f.write("int v = %d;\n" % i)
+            git(self.repo, "add", "n%d.cpp" % i)
+            tier = "SELF" if i + 1 <= rp.CPP_SELF_MAX_FILES else "DIFF_REVIEWER"
+            self.assertEqual(rp.collect(self.repo)["review_tier"], tier, "%d C++ files" % (i + 1))
+        for i in range(rp.CPP_SELF_MAX_FILES + 1):
+            git(self.repo, "rm", "-q", "--cached", "n%d.cpp" % i)
+            os.remove(os.path.join(self.repo, "n%d.cpp" % i))
+        for count, tier in ((rp.CODE_SELF_MAX_LINES, "SELF"), (rp.CODE_SELF_MAX_LINES + 1, "DIFF_REVIEWER")):
+            with open(os.path.join(self.repo, "big.py"), "w", encoding="utf-8") as f:
+                f.write("\n".join("v_%d = %d" % (i, i) for i in range(count)) + "\n")
+            git(self.repo, "add", "big.py")
+            self.assertEqual(rp.collect(self.repo)["review_tier"], tier, "%d code lines" % count)
+
     def test_python38_compat_debug_leftover_and_commit_errors(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("def f(x: int | None):\n    breakpoint()\n    return str(x).removeprefix('a')\n")

@@ -17,6 +17,8 @@ BUILD_ERR_RE = re.compile(
 )
 GTEST_SUMMARY_RE = re.compile(r"^\[\s*(?:PASSED|FAILED|=+)\s*\]")
 GTEST_FAIL_LINE_RE = re.compile(r"^\[\s*FAILED\s*\]|:\d+:\s*Failure$|Expected:|Actual:|Value of:")
+CMAKE_SUFFIXES = ("CMakeLists.txt", ".cmake")
+MAKE_TARGET_RE = re.compile(r"^# Target rules for targets named (unit_test_\S+)")
 # Matches bxbuild's default (half the cores), capped at 8 so other sessions and training keep CPU.
 QUICK_JOBS = min(8, max(1, (os.cpu_count() or 2) // 2))
 
@@ -195,41 +197,60 @@ def cmake_command(build_dir):
     return "cmake"
 
 
-def build_test_targets(ws, pkg, bins):
-    """Build only the gtest targets in the package's existing build tree (no bxbuild checks or install)."""
+def makefile_test_targets(build_dir):
+    """unit_test_* targets the build tree's Makefile defines (empty when it has none or no Makefile)."""
+    try:
+        with open(os.path.join(build_dir, "Makefile"), encoding="utf-8", errors="replace") as f:
+            return sorted({m.group(1) for m in map(MAKE_TARGET_RE.match, f) if m})
+    except OSError:
+        return []
+
+
+def newest_mtime(root_dir, suffixes):
+    newest = 0.0
+    for root, dirs, files in os.walk(root_dir):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            if name.endswith(suffixes):
+                newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+    return newest
+
+
+def build_quick(ws, pkg, repo):
+    """Build the unit_test_* targets in the package's existing tree, or every target when none are known or the
+    CMake files changed (no bxbuild checks or install). Returns (step, target names)."""
     build_dir = os.path.join(ws, "build", pkg)
     if not os.path.isfile(os.path.join(build_dir, "CMakeCache.txt")):
         raise RuntimeError("%s is not configured; run the full gate (without --quick) once first." % build_dir)
+    targets = makefile_test_targets(build_dir)
+    makefile = os.path.join(build_dir, "Makefile")
+    cmake_changed = not os.path.isfile(makefile) or newest_mtime(repo, CMAKE_SUFFIXES) > os.path.getmtime(makefile)
     cmd = [cmake_command(build_dir), "--build", build_dir, "--parallel", str(QUICK_JOBS)]
-    for exe in bins:
-        cmd += ["--target", os.path.basename(exe)]
+    if targets and not cmake_changed:
+        for name in targets:
+            cmd += ["--target", name]
     t0 = time.perf_counter()
     proc = subprocess.run(cmd, env=bx_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, check=False)
     dt = time.perf_counter() - t0
-    return {"name": "build-tests", "returncode": proc.returncode, "elapsed_s": dt, "output": summarize_build_output(proc.stdout, proc.returncode)}
+    name = "build-tests" if "--target" in cmd else "build-all"
+    if proc.returncode == 0 and "--target" not in cmd:
+        targets = makefile_test_targets(build_dir)
+    step = {"name": name, "returncode": proc.returncode, "elapsed_s": dt, "output": summarize_build_output(proc.stdout, proc.returncode)}
+    if proc.returncode == 0 and not targets:
+        step["output"].append("WARN: no unit_test_* target; this check only compiled the package")
+    return step, targets
 
 
-def newest_copy(build_dir, exe):
-    """Path of the most recently written file named like `exe` in build_dir (a subdir target builds there)."""
-    name = os.path.basename(exe)
-    best = exe
+def find_newest(build_dir, name):
+    """Most recently written file called `name` in build_dir (a target in a subdirectory builds there), or None."""
+    best = None
     for root, dirs, files in os.walk(build_dir):
         dirs[:] = [d for d in dirs if d != "CMakeFiles"]
         if name in files:
             path = os.path.join(root, name)
-            if os.path.getmtime(path) > os.path.getmtime(best):
+            if best is None or os.path.getmtime(path) > os.path.getmtime(best):
                 best = path
     return best
-
-
-def newest_source_mtime(repo):
-    newest = 0.0
-    for root, dirs, files in os.walk(repo):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for name in files:
-            if name.endswith(rp.CPP_EXTS):
-                newest = max(newest, os.path.getmtime(os.path.join(root, name)))
-    return newest
 
 
 def stale_warning(exe, newest_src):
@@ -271,8 +292,8 @@ def run_gate(
         if rc != 0:
             return steps, None
 
-    # bxbuild runs the same critical check before compiling, and quick mode leaves it to the full gate.
-    syn = None if (do_build or quick) else run_syntax_check(ws, pkg)
+    # bxbuild runs the critical check before compiling every package but bxmw; quick leaves it to the full gate.
+    syn = None if (quick or (do_build and pkg != "bxmw")) else run_syntax_check(ws, pkg)
     if syn is not None:
         steps.append(syn)
         if syn["returncode"] != 0:
@@ -284,21 +305,29 @@ def run_gate(
         if rc != 0:
             return steps, None
 
-    bins = discover_gtest_binaries(ws, pkg) if do_test else []
-    if quick and bins:
-        built = build_test_targets(ws, pkg, bins)
+    build_dir = os.path.join(ws, "build", pkg)
+    if quick:
+        built, targets = build_quick(ws, pkg, repo)
         steps.append(built)
         if built["returncode"] != 0:
             return steps, None
-        bins = [newest_copy(os.path.join(ws, "build", pkg), exe) for exe in bins]
-    stale_after = newest_source_mtime(repo) if (bins and not do_build and not quick) else 0.0
+        bins = []
+        for name in targets:
+            path = find_newest(build_dir, name)
+            if path is None:
+                steps.append({"name": name, "returncode": 1, "elapsed_s": 0.0, "output": ["built, but no binary found under %s" % build_dir]})
+                return steps, None
+            bins.append(path)
+    else:
+        bins = discover_gtest_binaries(ws, pkg) if do_test else []
+    stale_after = newest_mtime(repo, rp.CPP_EXTS) if (bins and not do_build and not quick) else 0.0
 
     if do_test:
         for exe in bins:
             t0 = time.perf_counter()
             proc = subprocess.run(
                 [exe],
-                cwd=os.path.dirname(exe),
+                cwd=build_dir,
                 env=bx_env(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -359,6 +388,8 @@ def main():
     parser.add_argument("--py-target", default="3.8", help="Target Python version for static checks (default 3.8)")
     parser.add_argument("--test-cmd", action="append", default=[], help="Extra fast test command to run in repo")
     args = parser.parse_args()
+    if args.quick and args.no_test:
+        parser.error("--quick runs the tests; it can't be combined with --no-test")
 
     ws = resolve_workspace(args.ws)
     try:
