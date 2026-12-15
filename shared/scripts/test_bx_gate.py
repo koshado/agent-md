@@ -80,22 +80,64 @@ class BxGateTests(unittest.TestCase):
             f.write("def add(a, b):\n    return a + b + 0\n")
         steps, prep = bg.run_gate("demo_pkg", self.ws, base="main", do_format=True, proc_root=None)
         names = [s["name"] for s in steps]
-        self.assertEqual(names, ["format", "syntax", "build", "unit_test_demo", "py:tests"])
+        self.assertEqual(names, ["format", "build", "unit_test_demo", "py:tests"])
         for s in steps:
             self.assertEqual(s["returncode"], 0, "step %s failed: %s" % (s["name"], s["output"]))
-        self.assertEqual(steps[3]["output"], ["[==========] Running 12 tests.", "[  PASSED  ] 12 tests."])
+        self.assertEqual(steps[2]["output"], ["[==========] Running 12 tests.", "[  PASSED  ] 12 tests."])
         self.assertEqual(prep["review_tier"], "SELF")
         self.assertEqual(prep["static_errors"], [])
 
-    def test_stops_before_build_when_syntax_fails(self):
+    def test_no_build_stops_when_syntax_fails(self):
         write_exec(
             os.path.join(self.ws, "build", "bxmw", "compile_check_syntax"),
             "#!/bin/sh\necho 'VIOLATION: raw std::vector'\nexit 1\n",
         )
-        steps, prep = bg.run_gate("demo_pkg", self.ws, base="main", proc_root=None)
+        steps, prep = bg.run_gate("demo_pkg", self.ws, base="main", do_build=False, proc_root=None)
         self.assertEqual([s["name"] for s in steps], ["syntax"])
         self.assertEqual(steps[0]["returncode"], 1)
         self.assertIsNone(prep)
+
+    def write_fake_cmake(self):
+        log = os.path.join(self.ws, "cmake_args.log")
+        fake = os.path.join(self.ws, "fake_cmake")
+        write_exec(fake, '#!/bin/sh\necho "$@" > %s\necho "[100%%] Built target unit_test_demo"\n' % log)
+        with open(os.path.join(self.ws, "build", "demo_pkg", "CMakeCache.txt"), "w", encoding="utf-8") as f:
+            f.write("CMAKE_COMMAND:INTERNAL=%s\n" % fake)
+        return log
+
+    def test_quick_builds_only_test_targets_and_skips_review_prep(self):
+        log = self.write_fake_cmake()
+        steps, prep = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        self.assertEqual([s["name"] for s in steps], ["build-tests", "unit_test_demo", "py:tests"])
+        self.assertTrue(all(s["returncode"] == 0 for s in steps))
+        self.assertIsNone(prep)
+        with open(log, encoding="utf-8") as f:
+            args = f.read().split()
+        self.assertEqual(args[:2], ["--build", os.path.join(self.ws, "build", "demo_pkg")])
+        self.assertIn("--target", args)
+        self.assertIn("unit_test_demo", args)
+
+    def test_quick_refuses_unconfigured_build_tree(self):
+        with self.assertRaises(RuntimeError):
+            bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+
+    def test_quick_runs_newest_copy_from_subdir(self):
+        self.write_fake_cmake()
+        sub = os.path.join(self.ws, "build", "demo_pkg", "tests", "unit_test_demo")
+        write_exec(sub, '#!/bin/sh\necho "[  PASSED  ] 1 test."\n')
+        old = os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo")
+        os.utime(old, (1, 1))
+        steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", quick=True, proc_root=None)
+        self.assertEqual(steps[1]["output"], ["[  PASSED  ] 1 test."])
+
+    def test_no_build_warns_on_binary_older_than_sources(self):
+        exe = os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo")
+        with open(os.path.join(self.repo, "node.cpp"), "w", encoding="utf-8") as f:
+            f.write("int main() { return 0; }\n")
+        os.utime(exe, (1, 1))
+        steps, _ = bg.run_gate("demo_pkg", self.ws, base="main", do_build=False, proc_root=None)
+        test_step = [s for s in steps if s["name"] == "unit_test_demo"][0]
+        self.assertTrue(test_step["output"][0].startswith("WARN: binary older"))
 
     def test_extracts_compiler_and_gtest_failures(self):
         err_out = "Building foo.cpp\n/path/foo.cpp:42:5: error: 'x' was not declared\nBuilding bar.cpp\n"
