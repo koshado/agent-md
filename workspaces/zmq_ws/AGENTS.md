@@ -9,9 +9,9 @@
   only when measured on a vehicle or laptop (name the machine), never the dev PC or training machine.
 - **Use the `bx*` aliases.** After `source <ws>/build/setup.sh`: `bxbuild <pkg>`, `bxrun <pkg> <exe> [yaml]`,
   `bxclangformat <pkg>` (no raw `bxtool_*` paths or hand-rolled clang-format). Only on bxmw `dev_stable` without
-  `setup.sh`: `python3 src/bxmw/scripts/toolkit/bxtool_*.py` from workspace root. For a full package gate (syntax,
-  `bxbuild`, unit tests, `review_prep` in one call), run `python3 <agent-md>/shared/scripts/bx_gate.py <pkg>`
-  <!-- pending claude review: added bx_gate.py wrapper pointer -->.
+  `setup.sh`: `python3 src/bxmw/scripts/toolkit/bxtool_*.py` from workspace root. Gate a package with
+  `python3 <agent-md>/shared/scripts/bx_gate.py <pkg>`: `--quick` per commit (builds only the test targets, runs the
+  tests), plain once per branch (`bxbuild`, all tests, `review_prep`).
 - **Open work lives only in `src/md_files/actions/<PART>.md`** (one list per repo/part, no new plan files). Replace
   finished steps with one line under State (commit hash) or drop them; finished/superseded plans go to
   `md_files/archive/`. `md_files` is not in git, so the user runs any `mv`/`rm`.

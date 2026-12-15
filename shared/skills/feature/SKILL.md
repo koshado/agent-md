@@ -6,10 +6,9 @@ description: >
   or formatting fix.
 ---
 
-<!-- pending claude review: §3.6/§4 use objective REVIEW_TIER + deterministic static checks from review_prep.py instead of mandatory diff-reviewer on every edit -->
 # Feature workflow
 
-Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do steps 2 and 3 and report.
+Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do step 2 and report.
 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
@@ -20,10 +19,15 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
   (through the lead when one runs). Then `git -C <repo> switch -c <type>/<topic>`.
 
 ## 2. Edit and commit
-Commit each logical unit once it builds and its tests pass.
+- Commit each logical unit once its quick checks pass: the tests it touches, without a full build (zmq_ws:
+  `bx_gate.py <pkg> --quick` builds only the test targets). A commit may span many files; several commits on one
+  branch beat several small branches.
+- The full build waits for §3, once per branch.
 
-## 3. Gate (deterministic, before any review)
-1. Build, then the change's tests and the existing tests. Fast tests only: no training, long evaluations or hardware.
+## 3. Gate (deterministic, once per branch)
+1. When the branch is finished, `git -C <repo> fetch` and merge any new commits from the remote base into the branch,
+   so the one gate and review cover them. Then build, then the change's tests and the existing tests (zmq_ws:
+   `bx_gate.py <pkg>`). Fast tests only: no training, long evaluations or hardware.
 2. Classify a failure before editing. CODE_BUG: fix the code, leave the tests. SPEC_CHANGE (an existing test's
    expectation must change): stop, the user decides. DESIGN_FLAW: stop, escalate. The same failure after 3 fixes is
    a DESIGN_FLAW.
@@ -31,8 +35,8 @@ Commit each logical unit once it builds and its tests pass.
    a doc's "What can break" section without the user's OK.
 4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
    shared state) or report it with the evidence. The user decides on deleting it.
-5. Whoever owns the change verifies the gate independently before review (directly or via a separate scripted worker);
-   the implementing worker's "all green" is not evidence.
+5. Whoever owns the change runs the full gate itself; an implementing worker runs only quick checks, and its "all
+   green" is not evidence.
 6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
    and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
@@ -47,8 +51,10 @@ Commit each logical unit once it builds and its tests pass.
     edits): read the full diff against the acceptance criteria, constraints and edge cases yourself; skip
     `diff-reviewer`.
   - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
-    config contracts, concurrency/subprocess/parser primitives, >50 C/C++ lines or >2 C/C++ files, >100 code lines or
-    >3 code files, or >25 code lines without tests): once the gate is green, spawn `diff-reviewer` with only: the
+    config contracts, concurrency/subprocess/parser primitives, >150 C/C++ lines or >4 C/C++ files, >250 code lines
+    or >6 code files, or >25 code lines without tests): once the code is final, run `review_prep.py` without
+    `--gate` for the tier and flags, then start the gate and `diff-reviewer` together (it only reads; if the gate
+    fails and the code changes, review again). Give it only: the
     acceptance criteria, the constraints the change must keep (interfaces, schemas, patterns) when the plan set any,
     approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>`
     (committed and uncommitted work), the untracked files from `git -C <repo> status --porcelain`, the docs of the
@@ -58,7 +64,7 @@ Commit each logical unit once it builds and its tests pass.
     drop it, with one line why.
   - PRE_EXISTING or out of scope: report, don't fix. MINOR: optional.
 - Fix round: fix the whole class the finding names, not just its line; commit; gate again; a fresh reviewer gets the
-  full diff plus the previous findings.
+  fix diff plus the previous findings (the full diff again when the fixes exceed about 100 code lines).
 - An APPROVE covers the diff it saw. If the diff changes afterwards, review again.
 - After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
   `date | repo | kind (logic, config, interface, build, test, script) | files/lines | verdict | findings that held`.
@@ -79,11 +85,17 @@ Commit each logical unit once it builds and its tests pass.
 - Deploy targets: name any risk for the oldest target and give the commands that check it there.
 - Never call a change verified beyond the checks that ran.
 
-## 6. Merge back, or stop for the user
-- Merge back once the gate is green, the review approves and nothing waits on the user. If the base moved, merge it
-  into the branch and run the gate again; then `git -C <repo> switch <base>` and
-  `git -C <repo> merge --no-ff <type>/<topic>`. On a conflict, `git merge --abort` and bring it to the user. Never
-  push, delete a branch or rewrite history.
+## 6. Merge back, push-ready, or stop for the user
+- Merge back once the gate is green, the review approves and nothing waits on the user. If the local base moved,
+  merge it into the branch; gate again only if the merged-in changes touch what the change builds or tests. Then
+  `git -C <repo> switch <base>`, `git -C <repo> merge --no-ff <type>/<topic>` and
+  `git -C <repo> branch -d <type>/<topic>`.
+- Push-ready: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero: the base is
+  ready; give the user the push command for the base branch. Otherwise merge `origin/<base>` into the base, gate
+  again, review the merge (conflict resolutions and how the incoming changes meet ours, not the whole branch again),
+  then report it ready. If that gate or review fails, fix it on a new branch from the base, or stop for the user.
+- Conflicts: resolve them when the code, commits and docs make both sides' intent clear; otherwise
+  `git merge --abort` and bring it to the user. Never push, force-delete a branch or rewrite history.
 - Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and
   open-work lists don't settle; a check only they can judge; a SPEC_CHANGE or DESIGN_FLAW; a second
   CHANGES_REQUIRED; or ESCALATE_ARCHITECTURE.
@@ -91,8 +103,8 @@ Commit each logical unit once it builds and its tests pass.
 ## 7. Report
 - What changed; the commits and whether they're merged; the gate tally; the review verdict and each finding's fate
   (fixed, reviewer wrong, intentional, not worth it); the checks that ran and those left to the user; what these
-  checks would not catch; how to revert (the merge commit, plus any deployed artifact to roll back); merged branches
-  you can delete.
+  checks would not catch; how to revert (the merge commit, plus any deployed artifact to roll back); whether the base
+  is ready to push, with the push command.
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
   model didn't have in front of it, and propose where to fix it at the source (a guide section, the feature doc's
   "What can break" section, a GEMINI.md / CLAUDE.md line, a lint rule). The user decides.

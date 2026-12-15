@@ -13,11 +13,11 @@ Read `CORE.md` in this skill's directory first for roles, delegation criteria, b
 
 ## Antigravity harness map
 - **Default (regular `Neon (Medium)` session + `invoke_subagent`):** exposes all three tiers without `/swarm` overhead (`inherit` = `Neon (Medium)`, `flash` = `Hydrogen (Medium)`, `pro` = `Neon (High)`).
-  - **Single repo:** plan/orchestrate directly; spawn `self` (`inherit`) for scoped code/docs beyond the direct-edit cap, `Explore` (`flash` or `inherit`) for wide searches, `self` (`flash`) for noisy/long independent gate re-runs (run fast, short-output gates directly), and fresh `diff-reviewer` (`pro`) when `feature` §4 requires review.
+  - **Single repo:** plan/orchestrate directly; spawn `self` (`inherit`) for scoped code/docs beyond the direct-edit cap, `Explore` (`flash` or `inherit`) for wide searches, and fresh `diff-reviewer` (`pro`) when `feature` §4 requires review; run gates yourself (long ones in the background).
   - **Connected multi-repo (`bxschema` → `vision` / `mission` / `ml_detector`):** drive four stages directly (no middle `orc-*` layer):
     1. **Contract freeze:** sweep call sites with `Explore`, agree interfaces (`.fbs`, topics, job names, config keys), order and `TESTS` invariants with the user (escalate hard design to `pro` if needed), and write them into the owning `actions/` files.
-    2. **Shared dependency first** (sequential for `bxschema` / `bxmw`): code worker → gate (`build/bxmw`) → fresh `pro` `diff-reviewer` → local merge. No downstream build while `build/bxmw` moves.
-    3. **Downstream repos** (at most 2 active `inherit` workers at once, one per repo under `src/`): code worker → gate → fresh `pro` `diff-reviewer` → local merge.
+    2. **Shared dependency first** (sequential for `bxschema` / `bxmw`): code worker → full gate (`build/bxmw`) with a fresh `pro` `diff-reviewer` in parallel → local merge. No downstream build while `build/bxmw` moves.
+    3. **Downstream repos** (at most 2 active `inherit` workers at once, one per repo under `src/`): code worker → full gate with a fresh `pro` `diff-reviewer` in parallel → local merge.
     4. **Cross-repo check:** offline replay or parity check (or exact commands for the user), then update `actions/` and `handover/lead.md`.
 - **Optional `/swarm`:** only when the user explicitly invokes `/swarm`. Keep it collapsed (Coordinator on `Neon (Medium)` spawning leaf workers directly, no `orc-*` layer, no `swarm_monitor`, minimal `swarm_pane`, board posts <100 words, max 2 active workers, `kill` once landed). Run `swarm(action="models")` first and pin exact names. Never use `Carbon`.
 

@@ -66,7 +66,8 @@ not see: name it).
 
 ## Fix rounds
 Say fixed or not fixed for each previous finding, and don't raise a fixed one again. Use the full diff for
-orientation; look hardest at what changed since the last review.
+orientation when given, otherwise the fix diff and the previous findings; look hardest at what changed since the last
+review.
 
 ## Verdict
 - **APPROVE:** no BLOCKER or MAJOR.
