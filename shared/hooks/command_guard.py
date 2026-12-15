@@ -21,7 +21,7 @@ COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 FALLBACK_CHECKS = (
     (re.compile(r"(?:^|[;&|\n])\s*sudo\b"), "Never run `sudo`; give the exact command to the user."),
     (re.compile(r"(?:^|[;&|\n])\s*rm\s+-[a-zA-Z]*[rR]"), "Never run recursive `rm`; give the exact command to the user."),
-    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bpush\b"), "Never run `git push`; give the exact command to the user."),
+    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bpush\b"), "Can't parse this push; run `git push origin <branch>` on its own."),
     (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\breset\s+--hard\b"), "Never run `git reset --hard`; give the exact command to the user."),
 )
 
@@ -208,6 +208,29 @@ def check_commit_messages(sub_args):
     return None
 
 
+PUSH_SAFE_FLAGS = frozenset({"-q", "--quiet", "-v", "--verbose", "-u", "--set-upstream"})
+FEATURE_BRANCH_RE = re.compile(r"^(?:feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)/")
+PUSH_CONFIG_KEY_RE = re.compile(r"^remote\..+\.(?:push|mirror)$", re.IGNORECASE)
+
+
+def check_push(git_opts, sub_args):
+    """Allow `git push <remote> <branch>` for a base or dev branch: no feature branch, refspec, config override or
+    option other than -q/-v/-u."""
+    if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in git_opts):
+        return "Push without `git -c` / `--config-env`: config can turn it into a force push."
+    rest = [a for a in sub_args if a not in PUSH_SAFE_FLAGS]
+    if any(a.startswith("-") for a in rest):
+        return "Push allows only -q/-v/-u; give any other push command to the user."
+    if len(rest) != 2:
+        return "Push names the remote and one branch: `git push origin <branch>`."
+    ref = rest[1]
+    if ":" in ref or ref.startswith("+") or "*" in ref:
+        return "Push a branch by name, never a `:`, `+` or `*` refspec; give the exact command to the user."
+    if ref == "HEAD" or FEATURE_BRANCH_RE.match(ref):
+        return "Never push a feature branch (or HEAD); push the base after merge-back."
+    return None
+
+
 def check_git(args):
     sub, sub_args = parse_git_subcommand(args)
     if not sub:
@@ -215,7 +238,9 @@ def check_git(args):
     if any(a in ("--force", "--force-with-lease") for a in args):
         return "Never run git with `--force`; give the exact command to the user."
     if sub == "push":
-        return "Never run `git push`; give the exact command to the user."
+        return check_push(args[: len(args) - len(sub_args) - 1], sub_args)
+    if sub == "config" and any(PUSH_CONFIG_KEY_RE.match(a) for a in sub_args):
+        return "Never set remote.*.push or remote.*.mirror; give the exact command to the user."
     if sub == "restore" and "--staged" in sub_args and not any(a in ("--worktree", "-W") for a in sub_args):
         return None
     if sub in ("rebase", "clean", "restore"):
@@ -267,9 +292,13 @@ def check_segment(segment):
             if pat.search(segment):
                 return reason
         return None
-    tokens = strip_wrappers(tokens)
+    stripped = strip_wrappers(tokens)
+    env_prefix = tokens[: len(tokens) - len(stripped)]
+    tokens = stripped
     if not tokens:
         return None
+    if any(ENV_ASSIGN_RE.match(t) and t.startswith("GIT_CONFIG") for t in env_prefix):
+        return "Never set GIT_CONFIG* variables for a command; they can turn a push into a force push."
     cmd = tokens[0].rsplit("/", 1)[-1]
     args = tokens[1:]
     if cmd == "sudo":
@@ -280,6 +309,8 @@ def check_segment(segment):
         return "Never run `%s`; give the exact command to the user." % (cmd,)
     if cmd == "rm" and ("--recursive" in args or has_short_flag(args, ("r", "R"))):
         return "Never run recursive `rm`; give the exact command to the user."
+    if cmd == "export" and any(a.startswith("GIT_CONFIG") for a in args):
+        return "Never export GIT_CONFIG* variables; they can turn a push into a force push."
     if cmd == "git":
         return check_git(args)
     if cmd in SHELLS:
