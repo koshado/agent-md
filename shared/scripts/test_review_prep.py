@@ -115,6 +115,16 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(info2["review_tier"], "DIFF_REVIEWER")
         self.assertTrue(any("no tests" in r for r in info2["tier_reasons"]))
 
+    def test_cpp_size_limit_sets_tier(self):
+        with open(os.path.join(self.repo, "tests", "test_node.py"), "w", encoding="utf-8") as f:
+            f.write("assert 1\n")
+        git(self.repo, "add", "tests/test_node.py")
+        for count, tier in ((rp.CPP_SELF_MAX_LINES, "SELF"), (rp.CPP_SELF_MAX_LINES + 1, "DIFF_REVIEWER")):
+            with open(os.path.join(self.repo, "node.cpp"), "w", encoding="utf-8") as f:
+                f.write("\n".join("int v_%d = %d;" % (i, i) for i in range(count)) + "\n")
+            git(self.repo, "add", "node.cpp")
+            self.assertEqual(rp.collect(self.repo)["review_tier"], tier, "%d C++ lines" % count)
+
     def test_python38_compat_debug_leftover_and_commit_errors(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("def f(x: int | None):\n    breakpoint()\n    return str(x).removeprefix('a')\n")
