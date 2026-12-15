@@ -52,8 +52,9 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
     `diff-reviewer`.
   - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
     config contracts, concurrency/subprocess/parser primitives, >150 C/C++ lines or >4 C/C++ files, >250 code lines
-    or >6 code files, or >25 code lines without tests): spawn `diff-reviewer` once the code is final, while the gate
-    runs (it only reads; if the gate fails and the code changes, review again). Give it only: the
+    or >6 code files, or >25 code lines without tests): once the code is final, run `review_prep.py` without
+    `--gate` for the tier and flags, then start the gate and `diff-reviewer` together (it only reads; if the gate
+    fails and the code changes, review again). Give it only: the
     acceptance criteria, the constraints the change must keep (interfaces, schemas, patterns) when the plan set any,
     approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>`
     (committed and uncommitted work), the untracked files from `git -C <repo> status --porcelain`, the docs of the
@@ -86,13 +87,13 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
 
 ## 6. Merge back, push-ready, or stop for the user
 - Merge back once the gate is green, the review approves and nothing waits on the user. If the local base moved,
-  merge it into the branch; gate again only if the merged-in changes touch the same package. Then
+  merge it into the branch; gate again only if the merged-in changes touch what the change builds or tests. Then
   `git -C <repo> switch <base>`, `git -C <repo> merge --no-ff <type>/<topic>` and
   `git -C <repo> branch -d <type>/<topic>`.
 - Push-ready: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero: the base is
   ready; give the user the push command for the base branch. Otherwise merge `origin/<base>` into the base, gate
   again, review the merge (conflict resolutions and how the incoming changes meet ours, not the whole branch again),
-  then report it ready.
+  then report it ready. If that gate or review fails, fix it on a new branch from the base, or stop for the user.
 - Conflicts: resolve them when the code, commits and docs make both sides' intent clear; otherwise
   `git merge --abort` and bring it to the user. Never push, force-delete a branch or rewrite history.
 - Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and
