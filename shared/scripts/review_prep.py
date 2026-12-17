@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 TEST_PATH_RE = re.compile(
-    r"(?:^|/)(?:tests?|spec|__tests__)/|(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|CMakeLists\.txt|pytest\.ini|pyproject\.toml)$",
+    r"(?:^|/)(?:tests?|spec|__tests__)/|(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+)$",
     re.IGNORECASE,
 )
 HAZARD_HEADING_RE = re.compile(r"^#{1,6}\s+what can break\b", re.IGNORECASE)
@@ -31,6 +31,8 @@ HIGH_RISK_NAMES = frozenset({
     "hooks.json",
     "settings.json",
     "model_config.json",
+    "pytest.ini",
+    "pyproject.toml",
 })
 HIGH_RISK_CODE_RE = re.compile(
     r"\b(?:std::mutex|std::unique_lock|std::lock_guard|std::atomic|std::thread|pthread_|"
@@ -42,7 +44,8 @@ DEBUG_LEFTOVER_RE = re.compile(
     r"(?:print|printf)\s*\(\s*['\"]DEBUG\b|std::cout\s*<<\s*\"DEBUG\b"
 )
 TEST_WEAKEN_RE = re.compile(
-    r"@\s*(?:unittest\.skip|pytest\.mark\.skip)\b|\b(?:DISABLED_|GTEST_SKIP)\b|"
+    r"^\s*@\s*(?:unittest\.skip|unittest\.expectedFailure|pytest\.mark\.skip|pytest\.mark\.xfail)\b|"
+    r"\b(?:DISABLED_|GTEST_SKIP)\b|"
     r"\b(?:time\.sleep|std::this_thread::sleep_for)\s*\("
 )
 SLOP_WORDS_RE = re.compile(
@@ -292,8 +295,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
 
     entries = []
     changed = []
-    modified_tests = []
-    touched_test_files = set()
+    entry_labels = []
     for line in name_status.splitlines():
         if not line.strip():
             continue
@@ -304,16 +306,10 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
         entries.append((status, old_path, new_path))
         entry_label = "%s %s -> %s" % (status, old_path, new_path) if len(parts) >= 3 else "%s %s" % (status, new_path)
         changed.append(entry_label)
-        if any(is_test_path(p) for p in parts[1:]):
-            touched_test_files.add(new_path)
-            if status[0] in ("M", "D", "R"):
-                modified_tests.append(entry_label)
+        entry_labels.append(entry_label)
 
     porcelain, _ = run_git(repo, "status", "--porcelain")
     untracked = [line[3:] for line in porcelain.splitlines() if line.startswith("?? ")]
-    for u in untracked:
-        if is_test_path(u):
-            touched_test_files.add(u)
 
     hazard_edits = what_can_break_touched(repo, merge_base, entries)
 
@@ -328,6 +324,22 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
             except OSError:
                 pass
 
+    modified_tests = []
+    touched_test_files = set()
+    for (status, old_path, new_path), entry_label in zip(entries, entry_labels):
+        if is_test_path(old_path) or is_test_path(new_path):
+            if status[0] != "D" and is_test_path(new_path):
+                touched_test_files.add(new_path)
+            if status[0] in ("D", "R", "T"):
+                modified_tests.append(entry_label)
+            elif status[0] == "M":
+                added, removed = diff_lines.get(new_path, ([], []))
+                if any(l.strip() for l in removed) or any(TEST_WEAKEN_RE.search(l) for l in added):
+                    modified_tests.append(entry_label)
+    for u in untracked:
+        if is_test_path(u):
+            touched_test_files.add(u)
+
     static_errors = check_branch_commits(repo, merge_base)
     static_warnings = []
     high_risk_hits = []
@@ -336,7 +348,6 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
     code_files = set()
     code_lines = 0
     all_touched = set(new_path for _, _, new_path in entries) | set(untracked)
-    modified_test_paths_set = set(new_path for status, old_path, new_path in entries if status[0] in ("M", "D", "R") and (is_test_path(old_path) or is_test_path(new_path)))
 
     for status, old_path, new_path in entries:
         if is_high_risk_path(old_path) and old_path != new_path:
@@ -354,11 +365,11 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
                 if m:
                     static_warnings.append("%s: banned slop word %r" % (path, m.group(0)))
                     break
-        if path in modified_test_paths_set:
+        if path in touched_test_files:
             for line in added:
                 m = TEST_WEAKEN_RE.search(line)
                 if m:
-                    static_errors.append("%s: added test skip/sleep %r" % (path, m.group(0)))
+                    static_errors.append("%s: added test skip/sleep %r" % (path, m.group(0).strip()))
                     break
         if is_doc_path(path) or is_test_path(path):
             continue

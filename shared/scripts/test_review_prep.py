@@ -77,6 +77,49 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertFalse(info["existing_tests_modified"])
         self.assertEqual(info["review_tier"], "SELF")
 
+    def test_appending_to_existing_test_keeps_self_tier(self):
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+        with open(os.path.join(self.repo, "tests", "test_app.py"), "a", encoding="utf-8") as f:
+            f.write("def test_more():\n    assert 2 == 2\n")
+        info = rp.collect(self.repo)
+        self.assertFalse(info["existing_tests_modified"])
+        self.assertEqual(info["modified_test_paths"], [])
+        self.assertEqual(info["review_tier"], "SELF")
+
+    def test_additive_skip_in_existing_test_still_flags_modified_and_error(self):
+        with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
+            f.write("@unittest.skip('flaky')\nassert True\n")
+        info = rp.collect(self.repo)
+        self.assertTrue(info["existing_tests_modified"])
+        self.assertEqual(info["modified_test_paths"], ["M tests/test_app.py"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertTrue(any("skip" in e for e in info["static_errors"]))
+
+    def test_cmake_and_pytest_ini_are_high_risk_not_tests(self):
+        with open(os.path.join(self.repo, "CMakeLists.txt"), "w", encoding="utf-8") as f:
+            f.write("cmake_minimum_required(VERSION 3.16)\n")
+        with open(os.path.join(self.repo, "pytest.ini"), "w", encoding="utf-8") as f:
+            f.write("[pytest]\n")
+        git(self.repo, "add", "CMakeLists.txt", "pytest.ini")
+        git(self.repo, "commit", "-m", "build: add cmake and pytest config")
+        git(self.repo, "switch", "-c", "feat/build-cfg")
+        with open(os.path.join(self.repo, "CMakeLists.txt"), "a", encoding="utf-8") as f:
+            f.write("project(demo)\n")
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+        info = rp.collect(self.repo, base="feat/demo")
+        self.assertFalse(info["existing_tests_modified"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertTrue(any("CMakeLists.txt" in r for r in info["tier_reasons"]))
+        self.assertTrue(any("no tests" in r for r in info["tier_reasons"]))
+
+        with open(os.path.join(self.repo, "pytest.ini"), "a", encoding="utf-8") as f:
+            f.write("addopts = -q\n")
+        info2 = rp.collect(self.repo, base="feat/demo")
+        self.assertFalse(info2["existing_tests_modified"])
+        self.assertTrue(any("pytest.ini" in r for r in info2["tier_reasons"]))
+
     def test_detects_deleted_hazard_doc_and_renamed_test(self):
         git(self.repo, "rm", "README.md")
         git(self.repo, "mv", "tests/test_app.py", "misc_helper.py")
