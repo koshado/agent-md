@@ -67,8 +67,8 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
   spawning a fresh reviewer when every round-1 BLOCKER/MAJOR was solely a missing test or doc/comment fix and no
   product logic changed. Otherwise a fresh reviewer gets the fix diff plus the previous findings (the full diff again
   when the fixes exceed about 100 code lines).
-- An APPROVE covers the diff it saw. If product logic changes afterwards, review again (pure doc/comment/formatting
-  fixes after APPROVE need only self-check).
+- An APPROVE covers the diff it saw. If code, tests, config or `"What can break"` changes afterwards, review per
+  `REVIEW_TIER` again (pure doc/comment/formatting fixes after APPROVE need only self-check).
 - After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
   `date | repo | kind (logic, config, interface, build, test, script) | files/lines | verdict | findings that held`.
   Use it to tune `review_prep.py`'s `REVIEW_TIER` triggers; if a `SELF` change later ships a bug caught by the user,

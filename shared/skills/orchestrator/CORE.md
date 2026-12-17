@@ -24,7 +24,7 @@ files, unless the user says otherwise.
 - **Orchestrator:** owns one workstream (a repo or a part). Plans, works directly or through workers, runs the gate,
   owns review and triage, records decisions in its part's open-work list, and sends every user-facing item to the lead.
 - **Worker:** implements a scoped brief from its orchestrator. Reports only to its orchestrator.
-- **Reviewer:** fresh, read-only `diff-reviewer` for every review round.
+- **Reviewer:** fresh, read-only `diff-reviewer` whenever running review (see `feature` §4 for test/doc fix rounds).
 
 ## 2. Tiers and cache
 - Escalate the reviewer only for concurrency or timing, safety- or security-critical paths, or when the user asks.
@@ -55,7 +55,7 @@ Pick the worker's tier from the task; the first match wins, and when unsure take
 3. **Mid-tier:** everything else: code changes and new tests inside one module (or across modules with fixed
    boundaries), root cause known, every acceptance criterion observable, the check commands known.
 
-One code worker per change. Always spawn a fresh reviewer for each review round.
+One code worker per change. Always spawn a fresh reviewer whenever running `diff-reviewer`.
 
 A code worker sees nothing of your conversation or memory (unless forked); the brief is all else it knows. Keep briefs
 detailed but pruned: state the decision, not the deliberation (no session history or rejected options); point to

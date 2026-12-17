@@ -3,7 +3,7 @@ name: web-handover
 description: >-
   Pack self-contained handover bundles for an external web AI chat (Gemini,
   ChatGPT, Claude web) with a strict return contract. Trigger only on explicit
-  web-offload requests—never for local session handover (`md_files/handover/`).
+  web-offload requests; never for local session handover (`md_files/handover/`).
 ---
 
 # Web Handover
