@@ -27,6 +27,5 @@
     path on the laptop. Each ssh call asks for a password: batch into 1–2 calls per machine, no placeholders.
   - No downloads on the vehicle: fetch on the laptop, `scp` in, delete temp files in the same command list.
 - **Team repos** (`bxmw`, `vision`, `mission`, `bxschema`): read directly when needed, change only what our work
-  requires, propose other fixes. All work in them follows the `feature` skill, not bxmw's `GROUND-RULES`, even where a
-  repo's own agent rules point there. Flag suspected issues in chat (no findings file).
+  requires, propose other fixes. Flag suspected issues in chat (no findings file).
 - **Visual checks:** where no metric settles it (remap, overlay), the user's read of side-by-side images wins.

@@ -77,6 +77,73 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertFalse(info["existing_tests_modified"])
         self.assertEqual(info["review_tier"], "SELF")
 
+    def test_appending_to_existing_test_keeps_self_tier(self):
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+        with open(os.path.join(self.repo, "tests", "test_app.py"), "a", encoding="utf-8") as f:
+            f.write("def test_more():\n    assert 2 == 2\n")
+        info = rp.collect(self.repo)
+        self.assertFalse(info["existing_tests_modified"])
+        self.assertEqual(info["modified_test_paths"], [])
+        self.assertEqual(info["review_tier"], "SELF")
+
+    def test_additive_skip_in_existing_test_still_flags_modified_and_error(self):
+        with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
+            f.write("@unittest.skip('flaky')\nassert True\n")
+        info = rp.collect(self.repo)
+        self.assertTrue(info["existing_tests_modified"])
+        self.assertEqual(info["modified_test_paths"], ["M tests/test_app.py"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertTrue(any("skip" in e for e in info["static_errors"]))
+
+    def test_modifying_existing_assertion_flags_modified_without_static_error(self):
+        with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
+            f.write("assert 1 == 1\n")
+        info = rp.collect(self.repo)
+        self.assertTrue(info["existing_tests_modified"])
+        self.assertEqual(info["modified_test_paths"], ["M tests/test_app.py"])
+        self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info["static_errors"], [])
+
+    def test_weaken_patterns_fail_static_checks_on_new_and_untracked_tests(self):
+        with open(os.path.join(self.repo, "tests", "test_staged.py"), "w", encoding="utf-8") as f:
+            f.write("@pytest.mark.xfail\ndef test_a(): pass\n")
+        git(self.repo, "add", "tests/test_staged.py")
+        with open(os.path.join(self.repo, "tests", "test_untracked.py"), "w", encoding="utf-8") as f:
+            f.write("@unittest.expectedFailure\ndef test_b(): pass\n")
+        with open(os.path.join(self.repo, "tests", "test_sleep.py"), "w", encoding="utf-8") as f:
+            f.write("import time\ndef test_c():\n    " + "time." + "sleep(0.1)\n")
+        info = rp.collect(self.repo)
+        self.assertFalse(info["existing_tests_modified"])
+        joined = "\n".join(info["static_errors"])
+        self.assertIn("test_staged.py", joined)
+        self.assertIn("xfail", joined)
+        self.assertIn("test_untracked.py", joined)
+        self.assertIn("expectedFailure", joined)
+        self.assertIn("test_sleep.py", joined)
+        self.assertIn("time.sleep", joined)
+
+    def test_cmake_pytest_and_pyproject_are_high_risk_not_tests(self):
+        for cfg in ("CMakeLists.txt", "pytest.ini", "pyproject.toml"):
+            with open(os.path.join(self.repo, cfg), "w", encoding="utf-8") as f:
+                f.write("# base\n")
+        git(self.repo, "add", "CMakeLists.txt", "pytest.ini", "pyproject.toml")
+        git(self.repo, "commit", "-m", "build: add cmake, pytest and pyproject config")
+        for idx, cfg in enumerate(("CMakeLists.txt", "pytest.ini", "pyproject.toml")):
+            branch = "feat/build-cfg-%d" % idx
+            git(self.repo, "switch", "-c", branch, "feat/demo")
+            with open(os.path.join(self.repo, cfg), "a", encoding="utf-8") as f:
+                f.write("extra = 1\n")
+            with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+                f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+            info = rp.collect(self.repo, base="feat/demo")
+            self.assertFalse(info["existing_tests_modified"], cfg)
+            self.assertEqual(info["review_tier"], "DIFF_REVIEWER", cfg)
+            self.assertTrue(any(cfg in r for r in info["tier_reasons"]), cfg)
+            self.assertTrue(any("no tests" in r for r in info["tier_reasons"]), cfg)
+            git(self.repo, "add", cfg, "app.py")
+            git(self.repo, "commit", "-m", "build: edit %s" % cfg)
+
     def test_detects_deleted_hazard_doc_and_renamed_test(self):
         git(self.repo, "rm", "README.md")
         git(self.repo, "mv", "tests/test_app.py", "misc_helper.py")
