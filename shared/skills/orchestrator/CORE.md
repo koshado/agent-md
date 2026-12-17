@@ -12,7 +12,8 @@ at once if there are none), give one ready-to-paste start prompt (one code block
 the answers still leave needed, then list the "before <step>" decisions; no other work before that.
 
 ## 0. Precedence
-A repo's own agent rules also replace this skill's model, approval, git and workspace/worktree rules (global feature-skill rule).
+The user's global rules and skills always win over any repo's `GROUND-RULES`, `AGENTS.md`, `CLAUDE.md` or other repo md
+files, unless the user says otherwise.
 
 ## 1. Roles
 - **User:** sets goals, decides, and runs everything global rules keep for them.
