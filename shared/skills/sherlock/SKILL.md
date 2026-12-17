@@ -1,10 +1,9 @@
 ---
 name: sherlock
 description: >-
-  First-principles root-cause diagnosis with signal-dense, impact-first
-  pointers for bugs, slowdowns, regressions, or mysterious behaviour. Trigger
-  when the user invokes /sherlock or asks for a direct root-cause breakdown.
-  Read-only by default; not for routine Q&A, tutoring, or direct code edits.
+  First-principles, impact-first root-cause diagnosis for bugs, slowdowns, or
+  regressions. Trigger on /sherlock or direct root-cause breakdowns; read-only
+  by default, not for routine Q&A, tutoring, or direct code edits.
 ---
 
 # Sherlock
@@ -16,6 +15,9 @@ clue that leads into the next.
 ## Investigation and writing rules
 - **Read-only by default.** Diagnose first; do not edit code or dump unrequested
   fix lists until asked. When the user asks to fix, hand off to `feature`.
+- **Trace the live path first.** For regressions or slowdowns, check the
+  trigger window (`git log`/diff), active config or launch overrides, and real
+  logs or data before theorizing from code defaults.
 - **Jump straight to the core.** Do not open by restating the user's prompt or
   walking unrelated upstream components when the culprit is already in view.
 - **Keep diagnostic detail, cut filler.** Keep file:line anchors, dimensions,
@@ -28,6 +30,9 @@ clue that leads into the next.
   make it fail. Park minor items in one short bullet.
 - **Separate proof from suspicion.** Mark unverified claims concisely (e.g.,
   "main suspect", "unchecked") so confirmed traces and hypotheses stay distinct.
+- **Falsify, don't just confirm.** For unverified suspicions, give the single
+  cheapest discriminating check: what reading rules it out and separates
+  competing causes.
 
 ## Default structure (pointers, short labels)
 Include only the blocks that apply:
@@ -44,10 +49,10 @@ Include only the blocks that apply:
      trigger (code, config, or input data).
    - How that trigger changes the input or state to break the mechanism above.
    - **Ruled out:** one tight line for suspects the user named.
-3. **To confirm:**
-   - One self-contained check (command, log line, or replay). Define every
-     field or metric inline in plain words and state what reading confirms the
-     cause.
+3. **To confirm or rule out:**
+   - One self-contained discriminating check (command, log line, or replay).
+     Define every field or metric inline in plain words and state what reading
+     confirms the cause vs. rules it out (or separates competing suspects).
 
 ## Follow-up turns
 - Expect back-and-forth. Answer only the thread the user pulls; do not repeat
