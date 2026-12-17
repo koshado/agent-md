@@ -58,8 +58,9 @@ reviews and field checks. For deeper design background and vetted references, se
 ## Design and tests
 - **Don't pile on flags or hard-code current configs.** Prefer append-only, data-driven config structures over adding
   another boolean flag or special-casing today's model list. Delete losing experiment flags once decided.
-- **Every new branch or guard needs a test that fails if deleted.** Don't let fixtures or stateful fakes mask the new
-  path (cumulative mock state, stubbed grids or fake planners that skip the branch).
+- **Test every new behaviour and failure path so the test fails if the logic breaks.** Don't let fixtures or stateful
+  fakes mask the new path (cumulative mock state, stubbed grids or fake planners that skip it); skip dedicated tests
+  for trivial null/empty guards that have no independent failure mode.
 - **Test refusal and boundary paths.** Cover non-finite floats, wrong YAML types, empty inputs, and rename/delete cases.
 - **No review-process meta-comments in code or tests.** Never write comments like `// BLOCKER scenario (a)` or
   `// fixed review finding #2`.
