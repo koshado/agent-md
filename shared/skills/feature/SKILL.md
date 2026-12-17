@@ -82,6 +82,11 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
   wins.
 - Port or refactor: replay old and new on the same recordings and diff the outputs; every difference is a bug or an
   approved, listed change.
+- Operational budgets (changes to live-rate paths, payload format/size/density, publish rate, or defaults): unit tests
+  check correctness, not budgets. Where an offline replay exists, compare before vs. after on the relevant budget
+  (CPU/time per item, memory, message/disk size, queue/drop rate) for the main downstream consumer(s) and flag large
+  jumps; for hardware or real-time budgets you cannot measure locally, include a concise target-machine check in the
+  user's commands.
 - Deploy targets: name any risk for the oldest target and give the commands that check it there.
 - Never call a change verified beyond the checks that ran.
 

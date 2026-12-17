@@ -33,7 +33,9 @@ vendored and third-party files.
 2. **Time and resources:** races, blocking calls in callbacks or hot loops, unbounded queues or memory, object
    lifetimes, clock sources and timestamp units, coordinate frames.
 3. **Contracts:** interfaces, message or schema fields, config keys, file formats, CLI. If another component reads
-   it, is that side updated or flagged?
+   it, is that side updated or flagged? If the change alters a live payload's format, size, density, rate or default
+   mode, check whether downstream consumers' budgets (CPU, memory, bandwidth, queues) amplify even if their code
+   didn't change.
 4. **Targets:** anything that won't build or run on the oldest deploy target (language standard, compiler, library
    or API versions). Check the workspace's version notes if there are any.
 5. **Scope:** edits outside the acceptance criteria, unrelated refactors, dead code, debug leftovers, behaviour
