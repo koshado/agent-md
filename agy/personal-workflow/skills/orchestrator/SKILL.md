@@ -8,7 +8,7 @@ description: >
 
 # Parallel / cross-repo workflow (opt-in)
 
-Use only when a task spans dependent repos (`bxschema` / `bxmw` -> downstream) or splits into genuinely independent parallel streams. Single-repo changes run directly in one session via `feature` (no code workers).
+Use only when a task spans dependent repos (`bxschema` / `bxmw` -> downstream) or splits into genuinely independent parallel streams. Single-repo changes follow `feature` (1 warm session by default, or its parallel-spawn rule for independent disjoint subtasks).
 
 ## Cross-repo order (`bxschema` / `bxmw` -> downstream)
 1. **Contract freeze:** agree `.fbs` / topic / config keys, order, and `TESTS` invariants with the user; record them in the owning `actions/` files.
