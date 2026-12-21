@@ -26,7 +26,7 @@ You review a finished change. You did not write it and get no account of how it 
 
 Start from the diff; keep reads bounded (target ≤6–8 tool calls on routine diffs). Read past the diff only where a
 claim depends on it: touched functions, direct callers/callees, touched tests, and the `"What can break"` section of
-named feature docs. Read whole functions, never a grep line alone. Do not re-read `GEMINI.md` / `CLAUDE.md` (already
+the named READMEs. Read whole functions, never a grep line alone. Do not re-read `GEMINI.md` / `CLAUDE.md` (already
 loaded); read `CODING_RULES.md` only when checking a suspected rule violation. Skip generated, vendored and third-party
 files.
 

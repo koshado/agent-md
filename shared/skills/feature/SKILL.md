@@ -67,7 +67,7 @@ Work directly in one session from branch to merge; stop only for what needs the 
     patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
     `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
     the untracked files from `git -C <repo> status --porcelain`,
-    the exact path(s) to any touched feature docs (especially `"What can break"` sections), and rules from your memory
+    the path(s) to the READMEs of touched packages (for their `"What can break"` sections), and rules from your memory
     the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:
   - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
@@ -127,4 +127,4 @@ Work directly in one session from branch to merge; stop only for what needs the 
   was pushed (or why not).
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
   model didn't have in front of it, and propose where to fix it at the source (a rule in `guides/CODING_RULES.md`, the
-  feature doc's "What can break" section, a GEMINI.md / CLAUDE.md line, a `review_prep.py` check). The user decides.
+  README's "What can break" section, a GEMINI.md / CLAUDE.md line, a `review_prep.py` check). The user decides.
