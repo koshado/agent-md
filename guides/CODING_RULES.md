@@ -62,8 +62,10 @@ reviews and field checks. For deeper design background and vetted references, se
   fakes mask the new path (cumulative mock state, stubbed grids or fake planners that skip it); skip dedicated tests
   for trivial null/empty guards that have no independent failure mode.
 - **Test refusal and boundary paths.** Cover non-finite floats, wrong YAML types, empty inputs, and rename/delete cases.
-- **No review-process meta-comments in code or tests.** Never write comments like `// BLOCKER scenario (a)` or
-  `// fixed review finding #2`.
+- **Default to zero code comments; never write validating or review-process comments.** Allow a 1-line comment only for
+  a non-obvious external/hardware/protocol fact not visible in code. Never write justifying comments (`// safe because
+  caller checks X`, `// intentional`) or review meta-comments (`// BLOCKER scenario (a)`, `// fixed finding #2`), which
+  bias AI agents and reviewers.
 
 ---
 *Maintenance: when a mistake class repeats across reviews or field checks, add a one-line rule here, or add a static

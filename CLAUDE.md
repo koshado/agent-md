@@ -32,8 +32,9 @@
 9. **Coding standard:** `guides/CODING_RULES.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md`), covering
    recurring mistakes and non-default rules; read touched sections and note any exception in one line
    (`ENGINEERING_GUIDE_*.md` are human reference, not required per edit). Match a repo's existing code formatting
-   style; raise correctness conflicts. Docstrings ≤3 lines (what it does only); prefer clear code over comments, and
-   keep needed comments 1–2 lines (why, not what). Both follow `no-ai-slop`.
+   style; raise correctness conflicts. Docstrings ≤3 lines (what it does only). Default to zero code comments; allow a
+   1-line comment only for a non-obvious external/hardware/protocol fact not visible in code—never validating or
+   justifying comments ("safe because…", "intentional…", "why it's fine") that bias AI agents. Both follow `no-ai-slop`.
 10. **Extend before you add.** Check for an existing module first; say in one line whether you extended or added.
 11. **Stay in scope.** Report unrelated bugs and dead code; don't fix them. Propose structural changes separately.
 
@@ -49,8 +50,9 @@
     only when needed (`command_guard.py` checks `-m` commits). Docs follow `no-ai-slop`.
 
 ## Docs
-14. **Doc layers.** Repo docs (`README`, `documentations/`) are for someone new to the repo: plain words, what/why,
-    architecture. Each feature doc has a "What can break" section ("when a change touches X, check Y, because Z"), only
-    for repeat or real-incident hazards visible in a diff; changing it needs my OK. Repo `TODO.md` stays in the repo.
-    In `actions/`, plain sentences carry no IDs, hashes or paths; plan steps use `P<phase>.<step>`. When a fact turns
-    stale, grep the notes and fix every copy.
+14. **Doc layers.** Keep repo docs lean: a short `README` (entry points and build/run/test commands; no long narrative
+    guides) plus a `"What can break"` section ("when a change touches X, check Y, because Z") only for real
+    cross-file/hardware hazards not enforceable by a unit test or static check (prefer enforcing in code/tests over
+    adding a doc bullet; changing `"What can break"` needs my OK). Repo `TODO.md` stays in the repo. In `actions/`,
+    plain sentences carry no IDs, hashes or paths; plan steps use `P<phase>.<step>`. When a fact turns stale, grep the
+    notes and fix every copy.
