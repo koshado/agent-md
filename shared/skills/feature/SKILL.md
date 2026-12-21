@@ -15,8 +15,10 @@ Work directly in one session from branch to merge; stop only for what needs the 
 - **Spawn 2–3 parallel subagents** (state the split in 1 line first) only when **all 4 hold**:
   1. **≥2 independent subtasks** (none waits on another's output, schema, or interface);
   2. **Disjoint files** and **no concurrent `bxbuild`** (parallel edits/Python tests are fine; serialize `bxbuild`);
-  3. **Each subtask is non-trivial** (≥~50 changed lines or a multi-file investigation; below that, 1 warm session is faster);
-  4. **At most 3 active subagents** (bounded Python/scripts: Claude `sonnet` / AGY `"Gemini Helium (High)"`; C++ or ambiguous logic: Claude `opus` / AGY `inherit`). You own the full gate, review triage, and merge.
+  3. **Each subtask is non-trivial** (≥~50 changed lines or a multi-file investigation; below that, 1 warm session
+     is faster);
+  4. **At most 3 active subagents** (bounded Python/scripts: Claude `sonnet` / AGY `"Gemini Helium (High)"`; C++ or
+     ambiguous logic: Claude `opus` / AGY `inherit`). You own the full gate, review triage, and merge.
 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
@@ -48,8 +50,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
 6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
    and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
-   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus `REVIEW_EFFORT: medium | high`
-   when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
+   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus
+   `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
 
 ## 4. Review
 - Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
@@ -63,11 +65,12 @@ Work directly in one session from branch to merge; stop only for what needs the 
     or >6 code files, >25 untested C/C++ lines, or >50 untested non-C++ code lines): once the code is final, run
     `review_prep.py` without `--gate` for the tier, effort and flags, then start the gate and `diff-reviewer` together
     (it only reads; if the gate fails and the code changes, review again). Match `REVIEW_EFFORT`: `medium` runs Claude
-    `effort: "medium"` / AGY `"Gemini Helium (High)"`; `high` runs Claude `effort: "high"` / AGY `pro` (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
+    `effort: "medium"` / AGY `"Gemini Helium (High)"`; `high` runs Claude `effort: "high"` / AGY `pro`
+    (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
     patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
     `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
     the untracked files from `git -C <repo> status --porcelain`,
-    the exact path(s) to any touched feature docs (especially `"What can break"` sections), and rules from your memory
+    the path(s) to the READMEs of touched packages (for their `"What can break"` sections), and rules from your memory
     the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:
   - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
@@ -77,7 +80,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
   calling `diff-reviewer` when every round-1 BLOCKER/MAJOR was solely a missing test or doc/comment fix and no product
   logic changed. Otherwise **resume the same round-1 `diff-reviewer`** (via `SendMessage` / `send_message`) with only
   the fix diff and the previous findings so its cache stays warm; spawn a fresh reviewer only when the fixes exceed
-  about 100 code lines or change design.
+  about 100 code lines or change design. Claude: load `SendMessage` with ToolSearch `select:SendMessage` and address
+  the reviewer by the agent ID its spawn returned.
 - An APPROVE covers the diff it saw. If code, tests, config or `"What can break"` changes afterwards, review per
   `REVIEW_TIER` again (pure doc/comment/formatting fixes after APPROVE need only self-check).
 - After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
@@ -127,4 +131,4 @@ Work directly in one session from branch to merge; stop only for what needs the 
   was pushed (or why not).
 - When a finding class shows up a second time, or a user check catches what the gate and review missed: say what the
   model didn't have in front of it, and propose where to fix it at the source (a rule in `guides/CODING_RULES.md`, the
-  feature doc's "What can break" section, a GEMINI.md / CLAUDE.md line, a `review_prep.py` check). The user decides.
+  README's "What can break" section, a GEMINI.md / CLAUDE.md line, a `review_prep.py` check). The user decides.

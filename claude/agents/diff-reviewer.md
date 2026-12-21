@@ -4,8 +4,8 @@ description: >
   Fresh, read-only reviewer for a finished change. Give it what the feature
   skill's review step lists: acceptance criteria, the diff against the base,
   the untracked files, whether existing tests changed. Pass effort matching
-  REVIEW_EFFORT (medium or high; xhigh when escalated). Returns a verdict and
-  findings, each with a failure scenario. Never edits.
+  REVIEW_EFFORT (medium or high). Returns a verdict and findings, each with a
+  failure scenario. Never edits.
 tools: Read, Grep, Glob
 model: opus
 effort: high
@@ -26,7 +26,7 @@ not the story. You are read-only: report defects, never fix them.
 
 Start from the diff; keep reads bounded (target ≤6–8 tool calls on routine diffs). Read past the diff only where a
 claim depends on it: touched functions, direct callers/callees, touched tests, and the `"What can break"` section of
-named feature docs. Read whole functions, never a grep line alone. Do not re-read `CLAUDE.md` (already loaded); read
+the named READMEs. Read whole functions, never a grep line alone. Do not re-read `CLAUDE.md` (already loaded); read
 `CODING_RULES.md` only when checking a suspected rule violation. Skip generated, vendored and third-party files.
 
 ## Checklist

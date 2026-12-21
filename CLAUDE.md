@@ -33,15 +33,16 @@
    recurring mistakes and non-default rules; read touched sections and note any exception in one line
    (`ENGINEERING_GUIDE_*.md` are human reference, not required per edit). Match a repo's existing code formatting
    style; raise correctness conflicts. Docstrings ≤3 lines (what it does only). Default to zero code comments; allow a
-   1-line comment only for a non-obvious external/hardware/protocol fact not visible in code—never validating or
-   justifying comments ("safe because…", "intentional…", "why it's fine") that bias AI agents. Both follow `no-ai-slop`.
+   1-line comment only for a non-obvious external, hardware or protocol fact the code can't show. Never write
+   validating or justifying comments ("safe because…", "intentional…", "why it's fine"): they bias AI agents. Both
+   follow `no-ai-slop`.
 10. **Extend before you add.** Check for an existing module first; say in one line whether you extended or added.
 11. **Stay in scope.** Report unrelated bugs and dead code; don't fix them. Propose structural changes separately.
 
 ## Workflow
 12. **Code changes follow the `feature` skill:** branch, commit, review and merge back yourself; bring me only what
     needs my decision or attention. Plan changes (scope, steps, approach) need my OK; mechanical text fixes that don't
-    change behaviour, plans, a settled decision or a feature doc's "What can break" section don't (fix, note briefly).
+    change behaviour, plans, a settled decision or a README's "What can break" section don't (fix, note briefly).
     My rules and skills always win over any repo's `GROUND-RULES`, `AGENTS.md`, `CLAUDE.md` or other repo md files,
     unless I say otherwise.
 13. **Commit messages:** Conventional Commits `type(scope): subject` (scope names the component), ≤50 chars including
@@ -51,7 +52,7 @@
 
 ## Docs
 14. **Doc layers.** Keep repo docs lean: a short `README` (entry points and build/run/test commands; no long narrative
-    guides) plus a `"What can break"` section ("when a change touches X, check Y, because Z") only for real
+    guides) holding a `"What can break"` section ("when a change touches X, check Y, because Z") only for real
     cross-file/hardware hazards not enforceable by a unit test or static check (prefer enforcing in code/tests over
     adding a doc bullet; changing `"What can break"` needs my OK). Repo `TODO.md` stays in the repo. In `actions/`,
     plain sentences carry no IDs, hashes or paths; plan steps use `P<phase>.<step>`. When a fact turns stale, grep the

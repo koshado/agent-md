@@ -10,17 +10,23 @@ disable-model-invocation: true
 
 # Parallel / cross-repo workflow (opt-in)
 
-Use only when a task spans dependent repos (`bxschema` / `bxmw` -> downstream) or splits into genuinely independent parallel streams. Single-repo changes follow `feature` (1 warm session by default, or its parallel-spawn rule for independent disjoint subtasks).
+Use only when a task spans dependent repos (`bxschema` / `bxmw` -> downstream) or splits into genuinely independent
+parallel streams. Single-repo changes follow `feature` (1 warm session by default, or its parallel-spawn rule for
+independent disjoint subtasks).
 
 ## Cross-repo order (`bxschema` / `bxmw` -> downstream)
-1. **Contract freeze:** agree `.fbs` / topic / config keys, order, and `TESTS` invariants with the user; record them in the owning `actions/` files.
-2. **Shared dependency first:** edit directly, run full gate (`build/bxmw`) + `diff-reviewer` if required, merge locally. No downstream build while `build/bxmw` moves.
-3. **Downstream repos:** at most **2 active workers** at once, one per repo under `src/`. Each worker implements and runs quick checks; you own the full gate, review triage, and merge (`feature` §3–§6).
+1. **Contract freeze:** agree `.fbs` / topic / config keys, order, and `TESTS` invariants with the user; record them
+   in the owning `actions/` files.
+2. **Shared dependency first:** edit directly, run full gate (`build/bxmw`) + `diff-reviewer` if required, merge
+   locally. No downstream build while `build/bxmw` moves.
+3. **Downstream repos:** at most **2 active workers** at once, one per repo under `src/`. Each worker implements and
+   runs quick checks; you own the full gate, review triage, and merge (`feature` §3–§6).
 4. **Cross-repo check:** run offline replay or give the user exact verification commands; update `actions/`.
 
 ## Worker rules (when fanning out)
 - One writer per checkout. Don't use `isolation: "worktree"` when the build expects `src/` and `build/`.
-- Default worker: fresh `Agent` with `model: "sonnet"`, `effort: "high"` (escalate to inherited model for unknown root cause, concurrency, or shared contracts).
+- Default worker: fresh `Agent` with `model: "sonnet"`, `effort: "high"` (escalate to inherited model for unknown
+  root cause, concurrency, or shared contracts).
 - Pass a compact brief (no session history, point to `path:line`):
 
 ```text
