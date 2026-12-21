@@ -8,15 +8,15 @@ description: >
 
 # Feature workflow
 
-Work on your own from branch to merge; stop only for what needs the user (§6). An orchestrator runs this pipeline for each change; its workers do step 2 and report.
+Work directly in one session from branch to merge; stop only for what needs the user (§6). Do not spawn code workers for single-repo changes.
 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
   unchanged, shown by a before/after replay (§5).
 - Read `guides/CODING_RULES.md` (the sections the change touches).
 - Other sessions may share the repo's checkout, and a branch switch moves it for all of them. If
-  `git -C <repo> status` shows changes you didn't make, or another session works in that repo, coordinate first
-  (through the lead when one runs). Then `git -C <repo> switch -c <type>/<topic>`.
+  `git -C <repo> status` shows changes you didn't make, or another session works in that repo, coordinate first.
+  Then `git -C <repo> switch -c <type>/<topic>`.
 
 ## 2. Edit and commit
 - Commit each logical unit once its quick checks pass: the tests it touches, without a full build (zmq_ws:
@@ -35,8 +35,8 @@ Work on your own from branch to merge; stop only for what needs the user (§6). 
    a doc's "What can break" section without the user's OK.
 4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
    shared state) or report it with the evidence. The user decides on deleting it.
-5. Whoever owns the change runs the full gate itself; an implementing worker runs only quick checks, and its "all
-   green" is not evidence.
+5. Run the full gate yourself; if an opt-in worker implemented the change, its quick-check "all green" is not
+   evidence.
 6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
    and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
