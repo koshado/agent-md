@@ -7,7 +7,6 @@ symlink at the path it expects.
 |---|---|
 | `CLAUDE.md` | `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` |
 | `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` and `agy/personal-workflow/skills/<name>` |
-| `shared/skills/orchestrator/CORE.md` | `claude/skills/orchestrator/CORE.md` and `agy/personal-workflow/skills/orchestrator/CORE.md` |
 | `shared/skills/sherlock`, `shared/skills/socratic-tutor`, `shared/skills/web-handover` | `~/.claude/skills/<name>` and `~/.gemini/config/skills/<name>` |
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
@@ -37,6 +36,4 @@ wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with 
 through `find -exec`, `xargs` or `eval`; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>`
 for base and dev branches but can't see a force-push mapping already stored in a repo's git config.
 
-The orchestrator skill shares its workflow rules in `shared/skills/orchestrator/CORE.md`; each harness keeps a thin
-`SKILL.md` wrapper for its own frontmatter, models, tools and messaging. The agents (`diff-reviewer`, `Explore`) are
-kept as two copies, one per harness, so each subagent prompt stands on its own.
+`archive/` holds retired skills kept for reference (such as the previous multi-session `orchestrator` + `lead` protocol). The active `orchestrator` skill in each harness is a slim opt-in checklist for cross-repo or parallel work; single-repo work runs directly via `feature`. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
