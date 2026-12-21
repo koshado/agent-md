@@ -4,8 +4,8 @@ description: >
   Fresh, read-only reviewer for a finished change. Give it what the feature
   skill's review step lists: acceptance criteria, the diff against the base,
   the untracked files, whether existing tests changed. Pass effort matching
-  REVIEW_EFFORT (medium or high; xhigh when escalated). Returns a verdict and
-  findings, each with a failure scenario. Never edits.
+  REVIEW_EFFORT (medium or high). Returns a verdict and findings, each with a
+  failure scenario. Never edits.
 tools: Read, Grep, Glob
 model: opus
 effort: high

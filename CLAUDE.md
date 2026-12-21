@@ -33,8 +33,9 @@
    recurring mistakes and non-default rules; read touched sections and note any exception in one line
    (`ENGINEERING_GUIDE_*.md` are human reference, not required per edit). Match a repo's existing code formatting
    style; raise correctness conflicts. Docstrings ≤3 lines (what it does only). Default to zero code comments; allow a
-   1-line comment only for a non-obvious external/hardware/protocol fact not visible in code—never validating or
-   justifying comments ("safe because…", "intentional…", "why it's fine") that bias AI agents. Both follow `no-ai-slop`.
+   1-line comment only for a non-obvious external, hardware or protocol fact the code can't show. Never write
+   validating or justifying comments ("safe because…", "intentional…", "why it's fine"): they bias AI agents. Both
+   follow `no-ai-slop`.
 10. **Extend before you add.** Check for an existing module first; say in one line whether you extended or added.
 11. **Stay in scope.** Report unrelated bugs and dead code; don't fix them. Propose structural changes separately.
 

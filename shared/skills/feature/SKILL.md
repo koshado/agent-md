@@ -15,8 +15,10 @@ Work directly in one session from branch to merge; stop only for what needs the 
 - **Spawn 2–3 parallel subagents** (state the split in 1 line first) only when **all 4 hold**:
   1. **≥2 independent subtasks** (none waits on another's output, schema, or interface);
   2. **Disjoint files** and **no concurrent `bxbuild`** (parallel edits/Python tests are fine; serialize `bxbuild`);
-  3. **Each subtask is non-trivial** (≥~50 changed lines or a multi-file investigation; below that, 1 warm session is faster);
-  4. **At most 3 active subagents** (bounded Python/scripts: Claude `sonnet` / AGY `"Gemini Helium (High)"`; C++ or ambiguous logic: Claude `opus` / AGY `inherit`). You own the full gate, review triage, and merge.
+  3. **Each subtask is non-trivial** (≥~50 changed lines or a multi-file investigation; below that, 1 warm session
+     is faster);
+  4. **At most 3 active subagents** (bounded Python/scripts: Claude `sonnet` / AGY `"Gemini Helium (High)"`; C++ or
+     ambiguous logic: Claude `opus` / AGY `inherit`). You own the full gate, review triage, and merge.
 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
@@ -63,7 +65,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
     or >6 code files, >25 untested C/C++ lines, or >50 untested non-C++ code lines): once the code is final, run
     `review_prep.py` without `--gate` for the tier, effort and flags, then start the gate and `diff-reviewer` together
     (it only reads; if the gate fails and the code changes, review again). Match `REVIEW_EFFORT`: `medium` runs Claude
-    `effort: "medium"` / AGY `"Gemini Helium (High)"`; `high` runs Claude `effort: "high"` / AGY `pro` (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
+    `effort: "medium"` / AGY `"Gemini Helium (High)"`; `high` runs Claude `effort: "high"` / AGY `pro`
+    (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
     patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
     `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
     the untracked files from `git -C <repo> status --porcelain`,
@@ -77,7 +80,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
   calling `diff-reviewer` when every round-1 BLOCKER/MAJOR was solely a missing test or doc/comment fix and no product
   logic changed. Otherwise **resume the same round-1 `diff-reviewer`** (via `SendMessage` / `send_message`) with only
   the fix diff and the previous findings so its cache stays warm; spawn a fresh reviewer only when the fixes exceed
-  about 100 code lines or change design.
+  about 100 code lines or change design. Claude: load `SendMessage` with ToolSearch `select:SendMessage` and address
+  the reviewer by the agent ID its spawn returned.
 - An APPROVE covers the diff it saw. If code, tests, config or `"What can break"` changes afterwards, review per
   `REVIEW_TIER` again (pure doc/comment/formatting fixes after APPROVE need only self-check).
 - After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
