@@ -188,8 +188,8 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertTrue(any("no tests" in r for r in info2["tier_reasons"]))
 
     def test_untested_thresholds_and_review_effort_tiers(self):
-        # Exact cap (50 untested Python lines) stays SELF.
-        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+        # Exact cap (50 untested Python lines, without removing the existing line) stays SELF.
+        with open(os.path.join(self.repo, "app.py"), "a", encoding="utf-8") as f:
             f.write("\n".join("v_%d = %d" % (i, i) for i in range(rp.UNTESTED_CODE_MAX_LINES)) + "\n")
         info_py_self = rp.collect(self.repo)
         self.assertEqual(info_py_self["review_tier"], "SELF")
