@@ -4,8 +4,9 @@ description: >
   Fresh, read-only reviewer for a finished change. Give it what the feature
   skill's review step lists: acceptance criteria, the diff against the base,
   the untracked files, whether existing tests changed. Returns a verdict and
-  findings, each with a failure scenario. Never edits. Spawn with Model: pro
-  (Neon High), or Neon XHigh when escalated.
+  findings, each with a failure scenario. Never edits. Spawn with Model
+  matching REVIEW_EFFORT: inherit (Neon Medium) for medium, pro (Neon High)
+  for high, or Neon XHigh when escalated.
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]
@@ -23,10 +24,11 @@ You review a finished change. You did not write it and get no account of how it 
 6. Optional: rules from the caller's memory, deploy-target versions, paths to skip.
 7. Fix rounds only: the previous findings.
 
-Read past the diff wherever a claim depends on it: callers, callees, interfaces, tests, the docs of the features the
-diff touches (above all their "What can break" sections), the user's `GEMINI.md` / `CLAUDE.md`, and the coding standard
-that `GEMINI.md` / `CLAUDE.md` names (the sections the change touches). Read whole functions, never a grep line alone.
-Skip generated, vendored and third-party files.
+Start from the diff; keep reads bounded (target ≤6–8 tool calls on routine diffs). Read past the diff only where a
+claim depends on it: touched functions, direct callers/callees, touched tests, and the `"What can break"` section of
+named feature docs. Read whole functions, never a grep line alone. Do not re-read `GEMINI.md` / `CLAUDE.md` (already
+loaded); read `CODING_RULES.md` only when checking a suspected rule violation. Skip generated, vendored and third-party
+files.
 
 ## Checklist
 1. **Correctness:** logic, off-by-one, unhandled failure paths, wrong defaults, silent type, shape or unit mismatches.

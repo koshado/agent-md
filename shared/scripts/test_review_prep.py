@@ -135,7 +135,7 @@ class ReviewPrepTests(unittest.TestCase):
             with open(os.path.join(self.repo, cfg), "a", encoding="utf-8") as f:
                 f.write("extra = 1\n")
             with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
-                f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+                f.write("\n".join("v_%d = %d" % (i, i) for i in range(rp.UNTESTED_CODE_MAX_LINES + 1)) + "\n")
             info = rp.collect(self.repo, base="feat/demo")
             self.assertFalse(info["existing_tests_modified"], cfg)
             self.assertEqual(info["review_tier"], "DIFF_REVIEWER", cfg)
@@ -177,10 +177,42 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertTrue(any("subprocess." in r for r in info["tier_reasons"]))
 
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
-            f.write("\n".join("v_%d = %d" % (i, i) for i in range(30)) + "\n")
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(rp.UNTESTED_CODE_MAX_LINES + 1)) + "\n")
         info2 = rp.collect(self.repo)
         self.assertEqual(info2["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info2["review_effort"], "medium")
         self.assertTrue(any("no tests" in r for r in info2["tier_reasons"]))
+
+    def test_untested_thresholds_and_review_effort_tiers(self):
+        # 40 untested Python lines stays SELF (cap 50).
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(40)) + "\n")
+        info_py_self = rp.collect(self.repo)
+        self.assertEqual(info_py_self["review_tier"], "SELF")
+        self.assertIsNone(info_py_self["review_effort"])
+
+        # >6 small Python files with tests triggers DIFF_REVIEWER at medium effort.
+        with open(os.path.join(self.repo, "tests", "test_extra.py"), "w", encoding="utf-8") as f:
+            f.write("assert True\n")
+        for i in range(rp.CODE_SELF_MAX_FILES + 1):
+            with open(os.path.join(self.repo, "m%d.py" % i), "w", encoding="utf-8") as f:
+                f.write("x = %d\n" % i)
+        info_py_med = rp.collect(self.repo)
+        self.assertEqual(info_py_med["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info_py_med["review_effort"], "medium")
+
+        # Cleanup extra files and test 26 untested C++ lines -> DIFF_REVIEWER at high effort.
+        os.remove(os.path.join(self.repo, "tests", "test_extra.py"))
+        for i in range(rp.CODE_SELF_MAX_FILES + 1):
+            os.remove(os.path.join(self.repo, "m%d.py" % i))
+        with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
+            f.write("x = 1\n")
+        with open(os.path.join(self.repo, "node.cpp"), "w", encoding="utf-8") as f:
+            f.write("\n".join("int v_%d = %d;" % (i, i) for i in range(rp.UNTESTED_CPP_MAX_LINES + 1)) + "\n")
+        info_cpp_high = rp.collect(self.repo)
+        self.assertEqual(info_cpp_high["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info_cpp_high["review_effort"], "high")
+        self.assertTrue(any("C/C++" in r and "no tests" in r for r in info_cpp_high["tier_reasons"]))
 
     def test_cpp_size_limit_sets_tier(self):
         with open(os.path.join(self.repo, "tests", "test_node.py"), "w", encoding="utf-8") as f:

@@ -59,7 +59,8 @@ CPP_SELF_MAX_LINES = 150
 CPP_SELF_MAX_FILES = 4
 CODE_SELF_MAX_LINES = 250
 CODE_SELF_MAX_FILES = 6
-UNTESTED_CODE_MAX_LINES = 25
+UNTESTED_CPP_MAX_LINES = 25
+UNTESTED_CODE_MAX_LINES = 50
 
 
 def run_git(repo, *args, check=True):
@@ -403,15 +404,28 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
         tier_reasons.append("C/C++ diff %d lines / %d files (cap %d/%d)" % (cpp_lines, len(cpp_files), CPP_SELF_MAX_LINES, CPP_SELF_MAX_FILES))
     if code_lines > CODE_SELF_MAX_LINES or len(code_files) > CODE_SELF_MAX_FILES:
         tier_reasons.append("code diff %d lines / %d files (cap %d/%d)" % (code_lines, len(code_files), CODE_SELF_MAX_LINES, CODE_SELF_MAX_FILES))
-    if code_lines > UNTESTED_CODE_MAX_LINES and not touched_test_files:
-        tier_reasons.append("%d non-test code lines with no tests added/updated" % code_lines)
+    if not touched_test_files:
+        if cpp_lines > UNTESTED_CPP_MAX_LINES:
+            tier_reasons.append("%d non-test C/C++ lines with no tests added/updated" % cpp_lines)
+        elif code_lines > UNTESTED_CODE_MAX_LINES:
+            tier_reasons.append("%d non-test code lines with no tests added/updated" % code_lines)
 
     if tier_reasons:
         review_tier = "DIFF_REVIEWER"
+        high_effort = bool(
+            modified_tests
+            or hazard_edits
+            or high_risk_hits
+            or cpp_lines > 0
+            or code_lines > CODE_SELF_MAX_LINES
+        )
+        review_effort = "high" if high_effort else "medium"
     elif not code_files and not touched_test_files and all(is_doc_path(p) for p in all_touched):
         review_tier = "SKIP"
+        review_effort = None
     else:
         review_tier = "SELF"
+        review_effort = None
 
     gate_results = [run_gate_command(repo, cmd) for cmd in (gate_cmds or [])]
 
@@ -421,6 +435,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
         "base": base_branch,
         "merge_base": merge_base,
         "review_tier": review_tier,
+        "review_effort": review_effort,
         "tier_reasons": tier_reasons,
         "existing_tests_modified": bool(modified_tests),
         "modified_test_paths": modified_tests,
@@ -457,6 +472,8 @@ def main():
     sys.stdout.write("REPO: %s\n" % info["repo"])
     sys.stdout.write("BRANCH: %s (base %s, merge-base %s)\n" % (info["branch"], info["base"], info["merge_base"][:8]))
     sys.stdout.write("REVIEW_TIER: %s\n" % info["review_tier"])
+    if info["review_effort"]:
+        sys.stdout.write("REVIEW_EFFORT: %s\n" % info["review_effort"])
     if info["tier_reasons"]:
         sys.stdout.write("TIER_REASONS: %s\n" % "; ".join(info["tier_reasons"]))
     sys.stdout.write("EXISTING_TESTS_MODIFIED: %s\n" % ("true" if info["existing_tests_modified"] else "false"))

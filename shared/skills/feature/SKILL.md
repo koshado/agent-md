@@ -40,8 +40,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
 6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
    and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
-   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER`. Fix every `STATIC_CHECKS`
-   error before review or merge.
+   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus `REVIEW_EFFORT: medium | high`
+   when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
 
 ## 4. Review
 - Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
@@ -52,21 +52,24 @@ Work directly in one session from branch to merge; stop only for what needs the 
     `diff-reviewer`.
   - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
     config contracts, concurrency/subprocess/parser primitives, >150 C/C++ lines or >4 C/C++ files, >250 code lines
-    or >6 code files, or >25 code lines without tests): once the code is final, run `review_prep.py` without
-    `--gate` for the tier and flags, then start the gate and `diff-reviewer` together (it only reads; if the gate
-    fails and the code changes, review again). Give it only: the
-    acceptance criteria, the constraints the change must keep (interfaces, schemas, patterns) when the plan set any,
-    approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, `git -C <repo> diff <merge-base>`
-    (committed and uncommitted work), the untracked files from `git -C <repo> status --porcelain`, the docs of the
-    features the diff touches, and rules from your memory the code must follow. Never your opinion of the code.
+    or >6 code files, >25 untested C/C++ lines, or >50 untested non-C++ code lines): once the code is final, run
+    `review_prep.py` without `--gate` for the tier, effort and flags, then start the gate and `diff-reviewer` together
+    (it only reads; if the gate fails and the code changes, review again). Match `REVIEW_EFFORT`: `medium` runs Claude
+    `effort: "medium"` / AGY `inherit` (`Neon (Medium)`); `high` runs Claude `effort: "high"` / AGY `pro`
+    (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
+    patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, the diff
+    against `<merge-base>` (inline when ≤400 lines, else a file path), the untracked files from `git status --porcelain`,
+    the exact path(s) to any touched feature docs (especially `"What can break"` sections), and rules from your memory
+    the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:
   - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
     drop it, with one line why.
   - PRE_EXISTING or out of scope: report, don't fix. MINOR: optional.
 - Fix round: fix the whole class the finding names, not just its line; commit; gate again. Self-verify instead of
-  spawning a fresh reviewer when every round-1 BLOCKER/MAJOR was solely a missing test or doc/comment fix and no
-  product logic changed. Otherwise a fresh reviewer gets the fix diff plus the previous findings (the full diff again
-  when the fixes exceed about 100 code lines).
+  calling `diff-reviewer` when every round-1 BLOCKER/MAJOR was solely a missing test or doc/comment fix and no product
+  logic changed. Otherwise **resume the same round-1 `diff-reviewer`** (via `SendMessage` / `send_message`) with only
+  the fix diff and the previous findings so its cache stays warm; spawn a fresh reviewer only when the fixes exceed
+  about 100 code lines or change design.
 - An APPROVE covers the diff it saw. If code, tests, config or `"What can break"` changes afterwards, review per
   `REVIEW_TIER` again (pure doc/comment/formatting fixes after APPROVE need only self-check).
 - After `DIFF_REVIEWER` triage, append one line per reviewer run to `<agent-md>/review_log.md`:
