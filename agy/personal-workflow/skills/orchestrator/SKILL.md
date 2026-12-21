@@ -12,7 +12,7 @@ Use only when a task spans dependent repos (`bxschema` / `bxmw` -> downstream) o
 
 ## Cross-repo order (`bxschema` / `bxmw` -> downstream)
 1. **Contract freeze:** agree `.fbs` / topic / config keys, order, and `TESTS` invariants with the user; record them in the owning `actions/` files.
-2. **Shared dependency first:** edit directly, run full gate (`build/bxmw`) + `diff-reviewer` (`pro`) if required, merge locally. No downstream build while `build/bxmw` moves.
+2. **Shared dependency first:** edit directly, run full gate (`build/bxmw`) + `diff-reviewer` (matching `REVIEW_EFFORT`) if required, merge locally. No downstream build while `build/bxmw` moves.
 3. **Downstream repos:** at most **2 active `self` (`inherit`) workers** at once, one per repo under `src/`. Each worker implements and runs quick checks; you own the full gate, review triage, and merge (`feature` §3–§6).
 4. **Cross-repo check:** run offline replay or give the user exact verification commands; update `actions/`.
 

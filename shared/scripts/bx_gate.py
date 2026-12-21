@@ -417,6 +417,8 @@ def main():
             sys.stdout.write("  %s\n" % line)
     if prep:
         sys.stdout.write("REVIEW_TIER: %s\n" % prep["review_tier"])
+        if prep.get("review_effort"):
+            sys.stdout.write("REVIEW_EFFORT: %s\n" % prep["review_effort"])
         if prep["tier_reasons"]:
             sys.stdout.write("TIER_REASONS: %s\n" % "; ".join(prep["tier_reasons"]))
         sys.stdout.write("EXISTING_TESTS_MODIFIED: %s\n" % ("true" if prep["existing_tests_modified"] else "false"))
