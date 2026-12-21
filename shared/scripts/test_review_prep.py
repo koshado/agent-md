@@ -52,6 +52,7 @@ class ReviewPrepTests(unittest.TestCase):
         git(self.repo, "add", "notes.md")
         info = rp.collect(self.repo)
         self.assertEqual(info["review_tier"], "SKIP")
+        self.assertIsNone(info["review_effort"])
         self.assertEqual(info["what_can_break_modified"], [])
         self.assertEqual(len(info["static_warnings"]), 1)
         self.assertIn("leverage", info["static_warnings"][0])
@@ -103,6 +104,7 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertTrue(info["existing_tests_modified"])
         self.assertEqual(info["modified_test_paths"], ["M tests/test_app.py"])
         self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info["review_effort"], "high")
         self.assertEqual(info["static_errors"], [])
 
     def test_weaken_patterns_fail_static_checks_on_new_and_untracked_tests(self):
@@ -168,12 +170,14 @@ class ReviewPrepTests(unittest.TestCase):
         info = rp.collect(self.repo, base="feat/demo")
         self.assertEqual(info["what_can_break_modified"], ["README.md -> GUIDE.md"])
         self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info["review_effort"], "high")
 
     def test_high_risk_primitive_and_untested_code_force_diff_reviewer(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("import subprocess\nsubprocess.run(['true'])\n")
         info = rp.collect(self.repo)
         self.assertEqual(info["review_tier"], "DIFF_REVIEWER")
+        self.assertEqual(info["review_effort"], "high")
         self.assertTrue(any("subprocess." in r for r in info["tier_reasons"]))
 
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
@@ -184,9 +188,9 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertTrue(any("no tests" in r for r in info2["tier_reasons"]))
 
     def test_untested_thresholds_and_review_effort_tiers(self):
-        # 40 untested Python lines stays SELF (cap 50).
+        # Exact cap (50 untested Python lines) stays SELF.
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
-            f.write("\n".join("v_%d = %d" % (i, i) for i in range(40)) + "\n")
+            f.write("\n".join("v_%d = %d" % (i, i) for i in range(rp.UNTESTED_CODE_MAX_LINES)) + "\n")
         info_py_self = rp.collect(self.repo)
         self.assertEqual(info_py_self["review_tier"], "SELF")
         self.assertIsNone(info_py_self["review_effort"])
@@ -201,12 +205,18 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(info_py_med["review_tier"], "DIFF_REVIEWER")
         self.assertEqual(info_py_med["review_effort"], "medium")
 
-        # Cleanup extra files and test 26 untested C++ lines -> DIFF_REVIEWER at high effort.
+        # Cleanup extra files and test exact C++ cap (25 -> SELF, 26 -> DIFF_REVIEWER high).
         os.remove(os.path.join(self.repo, "tests", "test_extra.py"))
         for i in range(rp.CODE_SELF_MAX_FILES + 1):
             os.remove(os.path.join(self.repo, "m%d.py" % i))
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("x = 1\n")
+        with open(os.path.join(self.repo, "node.cpp"), "w", encoding="utf-8") as f:
+            f.write("\n".join("int v_%d = %d;" % (i, i) for i in range(rp.UNTESTED_CPP_MAX_LINES)) + "\n")
+        info_cpp_self = rp.collect(self.repo)
+        self.assertEqual(info_cpp_self["review_tier"], "SELF")
+        self.assertIsNone(info_cpp_self["review_effort"])
+
         with open(os.path.join(self.repo, "node.cpp"), "w", encoding="utf-8") as f:
             f.write("\n".join("int v_%d = %d;" % (i, i) for i in range(rp.UNTESTED_CPP_MAX_LINES + 1)) + "\n")
         info_cpp_high = rp.collect(self.repo)
@@ -241,7 +251,9 @@ class ReviewPrepTests(unittest.TestCase):
             with open(os.path.join(self.repo, "big.py"), "w", encoding="utf-8") as f:
                 f.write("\n".join("v_%d = %d" % (i, i) for i in range(count)) + "\n")
             git(self.repo, "add", "big.py")
-            self.assertEqual(rp.collect(self.repo)["review_tier"], tier, "%d code lines" % count)
+            info = rp.collect(self.repo)
+            self.assertEqual(info["review_tier"], tier, "%d code lines" % count)
+            self.assertEqual(info["review_effort"], "high" if tier == "DIFF_REVIEWER" else None)
 
     def test_python38_compat_debug_leftover_and_commit_errors(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:

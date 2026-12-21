@@ -57,8 +57,9 @@ Work directly in one session from branch to merge; stop only for what needs the 
     (it only reads; if the gate fails and the code changes, review again). Match `REVIEW_EFFORT`: `medium` runs Claude
     `effort: "medium"` / AGY `inherit` (`Neon (Medium)`); `high` runs Claude `effort: "high"` / AGY `pro`
     (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
-    patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base, the diff
-    against `<merge-base>` (inline when ≤400 lines, else a file path), the untracked files from `git status --porcelain`,
+    patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
+    `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
+    the untracked files from `git -C <repo> status --porcelain`,
     the exact path(s) to any touched feature docs (especially `"What can break"` sections), and rules from your memory
     the code must follow. Never your opinion of the code.
 - Triage; don't re-review the diff:
