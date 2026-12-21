@@ -5,7 +5,7 @@ description: >
   skill's review step lists: acceptance criteria, the diff against the base,
   the untracked files, whether existing tests changed. Returns a verdict and
   findings, each with a failure scenario. Never edits. Spawn with Model
-  matching REVIEW_EFFORT: inherit (Neon Medium) for medium, pro (Neon High)
+  matching REVIEW_EFFORT: "Gemini Helium (High)" for medium, pro (Neon High)
   for high, or Neon XHigh when escalated.
 subagent: true
 mainAgent: false

@@ -5,8 +5,8 @@ description: >
   directories or repos where raw search output would flood main context.
   Do NOT spawn for targeted lookups (<=5 files, known path, or known symbol):
   use rg/grep and read_file directly instead. Say how thorough to be: "quick",
-  "medium" or "very thorough". Spawn with Model: inherit (Neon Medium) or
-  flash (Hydrogen Medium).
+  "medium" or "very thorough". Spawn with Model: "Gemini Helium (Medium)"
+  (or inherit for deep cross-repo sweeps).
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]
