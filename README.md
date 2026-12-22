@@ -26,8 +26,9 @@ reading per edit). Nothing links to them; agents read `CODING_RULES.md` here.
 Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
 `CLAUDE.md` and AGY reads `AGENTS.md`.
 
-Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL` unset or empty; a set value
-overrides every agent's effort or model. Wire `~/.claude/settings.json` `UserPromptSubmit` and `Stop` hooks to
+Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` unset or empty: the first
+overrides every agent's effort, the second makes `CLAUDE_CODE_SUBAGENT_MODEL` override every agent's model. Wire
+`~/.claude/settings.json` `UserPromptSubmit` and `Stop` hooks to
 `[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'` (AGY
 wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with matcher `Bash` to
 `[ -f "$HOME/.claude/hooks/command_guard.py" ] && python3 "$HOME/.claude/hooks/command_guard.py" || echo '{}'`.
