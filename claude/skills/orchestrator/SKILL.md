@@ -25,8 +25,8 @@ independent disjoint subtasks).
 
 ## Worker rules (when fanning out)
 - One writer per checkout. Don't use `isolation: "worktree"` when the build expects `src/` and `build/`.
-- Default worker: fresh `Agent` with `model: "sonnet"`, `effort: "high"` (escalate to inherited model for unknown
-  root cause, concurrency, or shared contracts).
+- Worker: fresh `Agent`. Bounded Python/scripts: `model: "sonnet"`, `effort: "medium"` (raise it when the work looks
+  shallow). C++, ambiguous logic, unknown root cause, concurrency or shared contracts: `model: "opus"`.
 - Pass a compact brief (no session history, point to `path:line`):
 
 ```text
@@ -37,5 +37,5 @@ CONSTRAINTS: <interfaces, schemas, patterns, touched memory rules>
 ACCEPTANCE: <observable checks>
 TESTS: <required cases, edge cases, invariants>
 CHECKS: <exact quick check commands>
-RULES: commit per logical unit after quick checks pass; never weaken existing tests; stop after 3 failed runs without shrinking failures; report in <200 words (status, commits, exact test summary line, open questions).
+RULES: commit per logical unit after quick checks pass; never weaken existing tests; stop after 3 failed runs without shrinking failures; report only status, commits, the exact test summary line, failures and open questions.
 ```
