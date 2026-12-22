@@ -36,5 +36,5 @@ CONSTRAINTS: <interfaces, schemas, patterns, touched memory rules>
 ACCEPTANCE: <observable checks>
 TESTS: <required cases, edge cases, invariants>
 CHECKS: <exact quick check commands>
-RULES: commit per logical unit after quick checks pass; never weaken existing tests; stop after 3 failed runs without shrinking failures; report in <200 words (status, commits, exact test summary line, open questions).
+RULES: commit per logical unit after quick checks pass; never weaken existing tests; stop after 3 failed runs without shrinking failures; report only status, commits, the exact test summary line, failures and open questions.
 ```

@@ -52,6 +52,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
    and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
    and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus
    `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
+7. Don't re-run a passing check unless the code it covers changed. No benchmarks or old/new comparisons beyond §5
+   unless the user asks. For a hard-to-reproduce bug or a risky migration, check as much as needed.
 
 ## 4. Review
 - Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
@@ -109,8 +111,9 @@ Work directly in one session from branch to merge; stop only for what needs the 
 - Never call a change verified beyond the checks that ran.
 
 ## 6. Merge back and push, or stop for the user
-- Merge back once the gate is green, the review approves and nothing waits on the user. If the local base moved,
-  merge it into the branch; gate again only if the merged-in changes touch what the change builds or tests. Then
+- Merge back once the gate is green, the review approves (or §4 triage dropped every BLOCKER and MAJOR, reasons
+  reported) and nothing waits on the user. If the local base moved, merge it into the branch; gate again only if the
+  merged-in changes touch what the change builds or tests. Then
   `git -C <repo> switch <base>`, `git -C <repo> merge --no-ff <type>/<topic>` and
   `git -C <repo> branch -d <type>/<topic>`.
 - Push: `git -C <repo> fetch`, then `git -C <repo> rev-list --count <base>..origin/<base>`. Zero:
@@ -121,8 +124,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
 - Conflicts: resolve them when the code, commits and docs make both sides' intent clear; otherwise
   `git merge --abort` and bring it to the user. Never force-push, force-delete a branch or rewrite history.
 - Stop, leave the branch unmerged and say what waits when the change needs the user: a decision the code, docs and
-  open-work lists don't settle; a check only they can judge; a SPEC_CHANGE or DESIGN_FLAW; a second
-  CHANGES_REQUIRED; or ESCALATE_ARCHITECTURE.
+  open-work lists don't settle; a check only they can judge; a SPEC_CHANGE or DESIGN_FLAW; or a second
+  CHANGES_REQUIRED or an ESCALATE_ARCHITECTURE with a finding that still holds after you check it in the code.
 
 ## 7. Report
 - What changed; the commits and whether they're merged; the gate tally; the review verdict and each finding's fate
