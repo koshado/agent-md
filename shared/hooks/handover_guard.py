@@ -192,7 +192,7 @@ def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy):
     cost = "" if is_agy else " (about $%.1f at API prices)" % (tokens * CACHE_WRITE_USD_PER_M / 1e6)
     return (
         "Idle %.1f h at %dK tokens: the prompt cache has likely expired, so this message would re-send the whole "
-        "context%s. Start a fresh session instead (the lead or the workstream's start prompt), or send the message "
+        "context%s. Start a fresh session instead (from its handover file, if there is one), or send the message "
         "again to resume here." % ((now - last_reply) / 3600, tokens // 1000, cost)
     )
 
