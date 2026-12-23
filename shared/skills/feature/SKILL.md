@@ -20,6 +20,15 @@ Work directly in one session from branch to merge; stop only for what needs the 
   4. **At most 3 active subagents** (bounded Python/scripts: Claude `sonnet` / AGY `"Gemini Helium (High)"`; C++ or
      ambiguous logic: Claude `opus` / AGY `inherit`). You own the full gate, review triage, and merge.
 
+**Cross-repo changes** (one change that must land in `bxschema` or `bxmw` and in the repos that use them), in order:
+1. **Contract freeze:** agree the `.fbs` fields, topics or config keys, the repo order and the test invariants with the
+   user; record them in the owning `actions/` files.
+2. **Shared repos first:** edit `bxschema` / `bxmw`, run §3 and §4, merge back. Nothing downstream builds while
+   `build/bxmw` moves.
+3. **Downstream repos:** §1–§6 per repo; with subagents, one per repo, under the spawn rule above.
+4. **Check them together:** one offline replay through the producer and its consumers (§5), or give the user the exact
+   commands; update `actions/`.
+
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
   unchanged, shown by a before/after replay (§5).
