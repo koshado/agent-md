@@ -2,7 +2,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -16,51 +15,71 @@ def agy_payload(cmd, tool="run_command"):
     }
 
 
-def claude_payload(cmd, tool="Bash"):
-    return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": tool,
-        "tool_input": {"command": cmd},
-    }
-
-
 class CommandGuardTests(unittest.TestCase):
     def assert_denied(self, cmd, expected_substr=None):
-        out_a = cg.evaluate(agy_payload(cmd))
-        self.assertEqual(out_a.get("decision"), "deny", "AGY should deny: %s" % cmd)
-        out_c = cg.evaluate(claude_payload(cmd))
-        self.assertEqual(
-            out_c.get("hookSpecificOutput", {}).get("permissionDecision"),
-            "deny",
-            "Claude should deny: %s" % cmd,
-        )
+        out = cg.evaluate(agy_payload(cmd))
+        self.assertEqual(out.get("decision"), "deny", "AGY should deny: %s" % cmd)
         if expected_substr:
-            self.assertIn(expected_substr, out_a.get("reason", ""))
+            self.assertIn(expected_substr, out.get("reason", ""))
+
+    def assert_asked(self, cmd, expected_substr=None):
+        out = cg.evaluate(agy_payload(cmd))
+        self.assertEqual(out.get("decision"), "force_ask", "AGY should force_ask: %s" % cmd)
+        if expected_substr:
+            self.assertIn(expected_substr, out.get("reason", ""))
 
     def assert_allowed(self, cmd):
         self.assertEqual(cg.evaluate(agy_payload(cmd)), {"decision": "allow"}, "AGY should allow: %s" % cmd)
-        self.assertEqual(cg.evaluate(claude_payload(cmd)), {}, "Claude should allow: %s" % cmd)
 
-    def test_allows_safe_commands(self):
+    def test_allows_safe_commands_and_recursive_rm(self):
         self.assert_allowed("git status")
         self.assert_allowed("git -C /mnt/hdd/agent-md switch -c feat/test")
         self.assert_allowed("git -C /mnt/hdd/agent-md diff --name-status main")
         self.assert_allowed("python3 -m unittest discover -s shared/hooks")
-        self.assert_allowed("grep -rn 'rm -rf' /mnt/hdd/agent-md")
+        self.assert_allowed("grep -rn 'sudo' /mnt/hdd/agent-md")
         self.assert_allowed("echo 'git push origin main'")
         self.assert_allowed("rm /tmp/single_file.txt")
+        self.assert_allowed("rm -rf /mnt/hdd/zmq_ws/worktrees/topic")
+        self.assert_allowed("rm --recursive /tmp/trial_run")
         self.assert_allowed("python3 test.py 2>&1")
         self.assert_allowed("python3 test.py &>/dev/null")
         self.assert_allowed("python3 test.py |& head -n 5")
 
     def test_denies_destructive_shell(self):
-        self.assert_denied("rm -rf /tmp/foo", "recursive `rm`")
-        self.assert_denied("rm -fr foo", "recursive `rm`")
-        self.assert_denied("rm --recursive foo", "recursive `rm`")
         self.assert_denied("sudo apt install vim", "`sudo`")
         self.assert_denied("echo ok && sudo rm /tmp/x", "`sudo`")
         self.assert_denied("dd if=/dev/zero of=/tmp/x", "`dd`")
         self.assert_denied("mkfs.ext4 /dev/sdb1", "mkfs")
+
+    def test_asks_for_remote_and_transfer_commands(self):
+        for cmd, word in (
+            ("ssh aib@10.0.0.1 'ls'", "ssh"),
+            ("sshpass -p pw ssh aib@10.0.0.1 'ls'", "ssh"),
+            ("sshpass -e scp foo aib@10.0.0.1:/tmp/", "scp"),
+            ("sshpass -p pw custom_tool", "sshpass"),
+            ("scp a.txt host:/tmp/", "scp"),
+            ("sftp aib@10.0.0.1", "sftp"),
+            ("rsync -av src/ dst/", "rsync"),
+            ("time rsync -av src/ dst/", "rsync"),
+            ("bash -c 'ssh aib@10.0.0.1'", "ssh"),
+            ("find . -name '*.bag' -exec rsync {} host:/tmp/ \\;", "rsync"),
+            ("ssh aib@10.0.0.1 'unclosed", "remote"),
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_asked(cmd, word)
+        self.assert_allowed("grep -rn rsync /mnt/hdd/agent-md")
+        self.assert_allowed("echo 'ssh host'")
+        self.assert_allowed("cat > notes.md <<'EOF'\nssh aib@10.0.0.1\nEOF")
+
+    def test_deny_beats_force_ask_in_compound_commands(self):
+        self.assert_denied("ssh host 'ls' && sudo apt update", "`sudo`")
+        self.assert_denied("rsync -av a b && git push -f origin main", "only -q")
+        self.assert_denied("sudo rsync -av a b", "`sudo`")
+        self.assert_denied("ssh host <<'EOF'\nsudo ls\nEOF", "`sudo`")
+        self.assert_denied("sshpass -e ssh host 'bash -s' <<'EOF'\nsudo ls\nEOF", "`sudo`")
+        self.assert_denied("sshpass -p x ssh host <<'EOF'\nsudo ls\nEOF", "`sudo`")
+        self.assert_denied("cat <<'EOF' | ssh host\nsudo ls\nEOF", "`sudo`")
+        self.assert_denied("ssh host 'unclosed && sudo ls", "`sudo`")
 
     def test_denies_forbidden_git(self):
         self.assert_denied("git push", "git push origin")
@@ -125,19 +144,11 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("git stash list")
         self.assert_allowed("git stash push -m 'wip'")
 
-    def test_commit_message_rules(self):
+    def test_commit_messages_only_block_ai_attribution(self):
         self.assert_allowed('git commit -m "feat(hooks): add command guard"')
-        self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
-        self.assert_denied('git commit -m "feat(hooks):   "', "Conventional Commits")
-        self.assert_denied('git commit -m "feat(hooks):  Add command guard"', "lowercase")
-        self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
-        self.assert_denied('git commit -m "feat(hooks): Add command guard"', "lowercase")
-        self.assert_denied('git commit -m "added a new feature"', "Conventional Commits")
-        self.assert_denied('git commit -m "fix(hooks): update command guard"', "vague verb")
-        self.assert_denied(
-            'git commit -m "feat(hooks): this subject line is way over fifty characters long"',
-            "limit 50",
-        )
+        self.assert_allowed('git commit -m "fix(hooks): update command guard with a subject slightly over fifty chars"')
+        self.assert_allowed('git commit -am "quick wip note."')
+        self.assert_allowed('git -C /repo commit -m "docs: mention sudo and git push"')
         self.assert_denied(
             'git commit -m "feat(hooks): add guard" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
             "AI attribution",
@@ -146,34 +157,27 @@ class CommandGuardTests(unittest.TestCase):
             'git commit -m "feat(hooks): add guard" -m "Generated with Antigravity"',
             "AI attribution",
         )
+        self.assert_denied('git commit -am "feat: add guard\n\nCo-Authored-By: bot"', "AI attribution")
 
     def test_ignores_other_tools_and_events(self):
-        self.assertEqual(cg.evaluate(agy_payload("rm -rf /", tool="read_file")), {"decision": "allow"})
-        self.assertEqual(cg.evaluate(claude_payload("rm -rf /", tool="Read")), {})
+        self.assertEqual(cg.evaluate(agy_payload("sudo ls", tool="read_file")), {"decision": "allow"})
         self.assertEqual(cg.evaluate({"hookEventName": "Stop"}), {})
-        self.assertEqual(cg.evaluate({"hook_event_name": "Stop"}), {})
-
 
     def test_heredoc_commit_message(self):
-        heredoc = "git commit -m \"$(cat <<'EOF'\n%s\n\nBody text.\nEOF\n)\""
-        self.assert_allowed(heredoc % "fix(hooks): handle heredoc subjects")
-        self.assert_denied(heredoc % "Fix(hooks): Bad subject.")
-        self.assert_denied(heredoc.replace("Body text.", "Co-Authored-By: x") % "fix(a): add b")
-
-    def test_combined_short_message_flag(self):
-        self.assert_denied('git commit -am "Bad Subject."')
-        self.assert_allowed('git commit -am "fix(x): add y"')
+        heredoc = "git commit -m \"$(cat <<'EOF'\n%s\n\n%s\nEOF\n)\""
+        self.assert_allowed(heredoc % ("fix(hooks): handle heredoc subjects", "Body text."))
+        self.assert_denied(heredoc % ("fix(a): add b", "Co-Authored-By: x"), "AI attribution")
 
     def test_shell_dash_c_is_checked(self):
         self.assert_denied('bash -c "git push"')
         self.assert_denied('bash -lc "git push"')
         self.assert_denied('bash -ce "git push"')
-        self.assert_denied('sh -ce "rm -rf /tmp/x"')
+        self.assert_denied('sh -ce "sudo ls"')
         self.assert_denied('bash -c -l "git push"')
         self.assert_denied('bash -c -- "git push"')
         self.assert_denied('bash -o pipefail -c "git push"')
         self.assert_denied('bash -co pipefail "git push"')
-        self.assert_denied("sh -c 'cd /x && rm -rf y'")
+        self.assert_denied("sh -c 'cd /x && sudo ls'")
         self.assert_allowed('bash -c "git status"')
         self.assert_allowed('bash script.sh -c "git push"')
 
@@ -182,24 +186,22 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git restore --staged --worktree foo")
         self.assert_denied("git restore foo")
 
-
     def test_commands_behind_shell_syntax_are_checked(self):
         for cmd in (
-            "(rm -rf x)", "{ rm -rf x; }", "x=$(rm -rf y)", "`rm -rf y`", "if true; then rm -rf x; fi",
-            "for d in a b; do rm -rf $d; done", "! rm -rf x", "f() { rm -rf x; }",
+            "(sudo ls)", "{ sudo ls; }", "x=$(sudo ls)", "`sudo ls`", "if true; then sudo ls; fi",
+            "for d in a b; do sudo ls $d; done", "! sudo ls", "f() { sudo ls; }",
         ):
-            self.assert_denied(cmd, "recursive `rm`")
+            self.assert_denied(cmd, "`sudo`")
         self.assert_denied("(git push -f origin main)")
-        self.assert_allowed("for f in a b; do rm $f; done")
         self.assert_allowed("(cd /x && git status)")
 
     def test_commands_behind_wrappers_are_checked(self):
         for cmd in (
-            "time rm -rf x", "nice -n 5 rm -rf x", "timeout -s KILL 5 rm -rf x", "env -u A rm -rf x",
-            "/usr/bin/env -i rm -rf x", "ls | xargs -n 1 rm -rf", "find . -name a -exec rm -rf {} +", 'eval "rm -rf x"',
-            "nohup nice rm -rf x",
+            "time sudo ls", "nice -n 5 sudo ls", "timeout -s KILL 5 sudo ls", "env -u A sudo ls",
+            "/usr/bin/env -i sudo ls", "ls | xargs -n 1 sudo rm", "find . -name a -exec sudo rm {} +", 'eval "sudo ls"',
+            "nohup nice sudo ls",
         ):
-            self.assert_denied(cmd, "recursive `rm`")
+            self.assert_denied(cmd, "`sudo`")
         self.assert_denied("timeout 5 bash -c 'git push'")
         self.assert_allowed("ls | xargs grep -l foo")
         self.assert_allowed("timeout 60 python3 -m unittest")
@@ -207,15 +209,15 @@ class CommandGuardTests(unittest.TestCase):
 
     def test_heredoc_body_is_data_unless_a_shell_reads_it(self):
         self.assert_allowed("cat > a.sh <<'E'\nsudo apt install x\nE")
-        self.assert_allowed("cat > a.md <<E\nrm -rf build\nE\ngit status")
+        self.assert_allowed("cat > a.md <<E\nsudo ls\nE\ngit status")
         self.assert_allowed("python3 - <<'E'\nx = \"it's\"\ngit push\nE")
-        self.assert_denied("cat > a.md <<E\nx\nE\nrm -rf build", "recursive `rm`")
-        self.assert_denied("cat <<A <<B\nx\nA\ny\nB\nrm -rf build", "recursive `rm`")
-        self.assert_denied("cat <<E; rm -rf build\nx\nE", "recursive `rm`")
-        self.assert_denied("bash <<E\nrm -rf x\nE", "recursive `rm`")
-        self.assert_denied("cat <<E | bash\nrm -rf x\nE", "recursive `rm`")
-        self.assert_denied("echo $((1 << 4))\nrm -rf x", "recursive `rm`")
-        self.assert_denied("cat <<< EOF\nrm -rf x\nEOF", "recursive `rm`")
+        self.assert_denied("cat > a.md <<E\nx\nE\nsudo ls", "`sudo`")
+        self.assert_denied("cat <<A <<B\nx\nA\ny\nB\nsudo ls", "`sudo`")
+        self.assert_denied("cat <<E; sudo ls\nx\nE", "`sudo`")
+        self.assert_denied("bash <<E\nsudo ls\nE", "`sudo`")
+        self.assert_denied("cat <<E | bash\nsudo ls\nE", "`sudo`")
+        self.assert_denied("echo $((1 << 4))\nsudo ls", "`sudo`")
+        self.assert_denied("cat <<< EOF\nsudo ls\nEOF", "`sudo`")
 
     def test_history_rewrites_and_overwrites_are_denied(self):
         for cmd in (
@@ -247,12 +249,11 @@ class CommandGuardTests(unittest.TestCase):
             return "git commit %s-m \"$(cat <<'EOF'\n%s\nEOF\n)\"" % (options, subject)
 
         self.assert_denied(commit("--amend ", "fix(ui): say \"can't parse\" on error"), "Never amend")
-        self.assert_denied(commit("", "fix(ui): say \"can't parse\" on every single odd error"), "limit 50")
+        self.assert_denied(commit("", "fix(ui): say \"can't parse\"\n\nCo-Authored-By: bot"), "AI attribution")
         self.assert_allowed(commit("", 'fix(hooks): block "git commit --amend --no-edit"'))
         self.assert_allowed(commit("", "fix(ui): say \"can't parse\" on error"))
         self.assert_allowed(commit("", 'fix(ui): match \\"a\\" and \\\\n'))
-        self.assert_denied(commit("", "fix(ui): say \\\"can't parse\\\" on every single odd error"), "limit 50")
-        self.assert_denied("bash -c \"$(cat <<'EOF'\necho \"it's\"; rm -rf \"a b\"\nEOF\n)\"", "recursive `rm`")
+        self.assert_denied("bash -c \"$(cat <<'EOF'\necho \"it's\"; sudo ls \"a b\"\nEOF\n)\"", "`sudo`")
 
     def test_amend_in_an_unreadable_command_is_denied(self):
         self.assert_denied("git commit --amend # it's", "Never amend")
@@ -266,53 +267,52 @@ class CommandGuardTests(unittest.TestCase):
         ):
             self.assert_denied(cmd, "literal name")
         self.assert_denied("git reset $(git rev-parse X) --hard", "`git reset --hard`")
-        self.assert_denied('x="$(rm -rf y)"', "recursive `rm`")
-        self.assert_denied('git commit -m "$(rm -rf y)"', "recursive `rm`")
+        self.assert_denied('x="$(sudo ls)"', "`sudo`")
+        self.assert_denied('git commit -m "$(sudo ls)"', "`sudo`")
         self.assert_allowed('git -C "$(git rev-parse --show-toplevel)" status')
         self.assert_allowed("echo $(git log -1) `date`")
 
     def test_only_the_wrapped_command_is_checked(self):
         for cmd in (
             "rg -l foo | xargs grep -n sudo", "time grep -rn sudo shared/", "command -v sudo",
-            "find . -name '*.pyc' -exec rm {} \\; -print", "xargs -I {} grep rm {}",
+            "find . -name '*.pyc' -exec rm {} \\; -print", "xargs -I {} grep sudo {}",
         ):
             self.assert_allowed(cmd)
         self.assert_denied("timeout 60 mkfs.ext4 /dev/sdb1", "mkfs")
-        self.assert_denied("ls | xargs -I {} rm -rf {}", "recursive `rm`")
-        self.assert_denied("find . -exec grep -q a {} \\; -exec rm -rf {} +", "recursive `rm`")
+        self.assert_denied("ls | xargs -I {} sudo rm {}", "`sudo`")
+        self.assert_denied("find . -exec grep -q a {} \\; -exec sudo rm {} +", "`sudo`")
 
     def test_quoted_heredoc_delimiter_with_punctuation(self):
-        self.assert_denied("cat > f <<'END-X'\na\nEND-X\nrm -rf build", "recursive `rm`")
-        self.assert_allowed("cat > f <<'END-X'\nrm -rf build\nEND-X")
+        self.assert_denied("cat > f <<'END-X'\na\nEND-X\nsudo ls", "`sudo`")
+        self.assert_allowed("cat > f <<'END-X'\nsudo ls\nEND-X")
 
     def test_restore_of_the_index_takes_other_options(self):
         self.assert_allowed("git restore --staged --source=HEAD~1 f")
         self.assert_allowed("git restore -S -s HEAD~1 f")
         self.assert_denied("git restore -SW f")
 
-    def test_heredoc_read_by_a_remote_or_container_shell_is_checked(self):
+    def test_heredoc_read_by_a_container_or_eval_is_checked(self):
         for cmd in (
-            "ssh host <<'EOF'\nsudo ls\nEOF", "ssh host 'bash -s' <<'EOF'\nrm -rf x\nEOF",
-            "sshpass -e ssh host 'bash -s' <<'EOF'\nsudo ls\nEOF", "sshpass -p x ssh host <<'EOF'\nsudo ls\nEOF",
-            "bash -c \"$(cat <<'EOF'\nls\nEOF\n); rm -rf y\"",
-            "docker exec -i c bash <<'EOF'\nrm -rf x\nEOF", "cat <<'EOF' | ssh host\nrm -rf x\nEOF",
-            "bash -c \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"", "eval \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"",
+            "bash -c \"$(cat <<'EOF'\nls\nEOF\n); sudo ls\"",
+            "docker exec -i c bash <<'EOF'\nsudo ls\nEOF",
+            "bash -c \"$(cat <<'EOF'\nsudo ls\nEOF\n)\"",
+            "eval \"$(cat <<'EOF'\nsudo ls\nEOF\n)\"",
         ):
             with self.subTest(cmd=cmd):
                 self.assert_denied(cmd)
-        self.assert_allowed("docker exec -i c tee a.md <<'EOF'\nrm -rf x\nEOF")
+        self.assert_allowed("docker exec -i c tee a.md <<'EOF'\nsudo ls\nEOF")
 
     def test_shell_outside_the_heredoc_pipeline_does_not_read_it(self):
         for cmd in (
             "bash a.sh && git commit -m \"$(cat <<'EOF'\nfix(a): b\n\ngit push with a refspec is denied\nEOF\n)\"",
-            "bash a.sh; cat > a.md <<'EOF'\nrm -rf x\nEOF", "cat > a.md <<'EOF' && bash a.sh\nrm -rf x\nEOF",
+            "bash a.sh; cat > a.md <<'EOF'\nsudo ls\nEOF", "cat > a.md <<'EOF' && bash a.sh\nsudo ls\nEOF",
         ):
             with self.subTest(cmd=cmd):
                 self.assert_allowed(cmd)
-        self.assert_denied("cat > a.md <<'A' && bash <<'B'\ntext\nA\nrm -rf x\nB", "recursive `rm`")
+        self.assert_denied("cat > a.md <<'A' && bash <<'B'\ntext\nA\nsudo ls\nB", "`sudo`")
 
     def test_continued_lines_are_one_command(self):
-        self.assert_denied("cd build && \\\n  rm -rf x", "recursive `rm`")
+        self.assert_denied("cd build && \\\n  sudo ls", "`sudo`")
         self.assert_denied("git add a && \\\n  git push --force origin main", "--force")
         self.assert_allowed("git push \\\n  origin main")
 
@@ -323,9 +323,9 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git push origin 2>&1", "one branch")
 
     def test_combined_wrapper_options(self):
-        self.assert_denied("find . -name b -print0 | xargs -0I {} rm -rf {}", "recursive `rm`")
-        self.assert_denied("xargs -0n 1 rm -rf", "recursive `rm`")
-        self.assert_denied("xargs -n1 rm -rf", "recursive `rm`")
+        self.assert_denied("find . -name b -print0 | xargs -0I {} sudo rm {}", "`sudo`")
+        self.assert_denied("xargs -0n 1 sudo rm", "`sudo`")
+        self.assert_denied("xargs -n1 sudo rm", "`sudo`")
 
     def test_very_deep_nesting_is_denied(self):
         for cmd in ("(" * 3000, "eval " * 1000):
@@ -339,38 +339,21 @@ class CommandGuardTests(unittest.TestCase):
         }
         self.assertEqual(cg.evaluate(payload).get("decision"), "deny")
 
-    def test_cli_roundtrip_both_harnesses(self):
+    def test_cli_roundtrip(self):
         script = os.path.join(os.path.dirname(__file__), "command_guard.py")
-        for payload, expected in (
-            (agy_payload("git status"), {"decision": "allow"}),
-            (claude_payload("git status"), {}),
+        for cmd, expected in (
+            ("git status", {"decision": "allow"}),
+            ("ssh aib@10.0.0.1", {"decision": "force_ask", "reason": "Confirm `ssh` command before running."}),
         ):
             proc = subprocess.run(
                 [sys.executable, script],
-                input=json.dumps(payload),
+                input=json.dumps(agy_payload(cmd)),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 universal_newlines=True,
                 check=True,
             )
             self.assertEqual(json.loads(proc.stdout), expected)
-
-    def test_guard_checks_messages_when_run_through_links(self):
-        with tempfile.TemporaryDirectory() as folder:
-            plugin = os.path.join(folder, "plugin")
-            os.mkdir(plugin)
-            os.symlink(os.path.abspath(cg.__file__), os.path.join(plugin, "command_guard.py"))
-            os.symlink(plugin, os.path.join(folder, "linked"))
-            proc = subprocess.run(
-                [sys.executable, "./linked/command_guard.py"],
-                input=json.dumps(claude_payload("git commit -m 'Bad message'")),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                universal_newlines=True,
-                check=True,
-                cwd=folder,
-            )
-        self.assertIn("Conventional Commits", proc.stdout)
 
 
 if __name__ == "__main__":
