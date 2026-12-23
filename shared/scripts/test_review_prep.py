@@ -42,7 +42,9 @@ class ReviewPrepTests(unittest.TestCase):
         for line in (
             "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark.skipif(True)", "self.skip" + "Test('x')",
             "raise unittest.Skip" + "Test('x')", "pytest." + "skip('x')",
-            "@skip" + "If(True, 'x')", "@expected" + "Failure",
+            "@skip" + "If(True, 'x')", "@expected" + "Failure", "TEST(A, DISABLED" + "_Foo) {", "GTEST" + "_SKIP();",
+            "pytestmark = pytest.mark" + ".skip(reason='x')", "pytest.param(1, marks=pytest.mark" + ".xfail)",
+            "pytest.importor" + "skip('cv2')", "raise Skip" + "Test",
         ):
             with self.subTest(line=line):
                 errors = self.static_errors_of("tests/test_new.py", "assert True\n# x\n" + line + "\n")
@@ -56,6 +58,7 @@ class ReviewPrepTests(unittest.TestCase):
         for text in (
             "def f(x: list[int]):\n    pass\n", "def f() -> dict[str, int]:\n    pass\n", "def f(*a: list[int]):\n    pass\n",
             "x: list[int] = []\n", "class A:\n    x: dict[str, int]\n",
+            "def f():\n    class A:\n        x: list[int]\n",
         ):
             self.assertTrue(any("builtin generic" in e for e in self.static_errors_of("b.py", text)), text)
         match = "match x:\n    case 1:\n        pass\n"

@@ -46,9 +46,11 @@ DEBUG_LEFTOVER_RE = re.compile(
 )
 CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: |$)")
 TEST_WEAKEN_RE = re.compile(
-    r"^\s*@\s*(?:(?:unittest\.)?(?:skip(?:If|Unless)?|expectedFailure)|pytest\.mark\.(?:skip(?:if)?|xfail))\b|"
-    r"\b(?:skipTest|SkipTest|pytest\.skip|pytest\.xfail)\s*\(|"
-    r"\b(?:DISABLED_|GTEST_SKIP)\b|"
+    r"^\s*@\s*(?:unittest\.)?(?:skip(?:If|Unless)?|expectedFailure)\b|"
+    r"\bpytest\.mark\.(?:skip(?:if)?|xfail)\b|"
+    r"\b(?:skipTest|SkipTest|pytest\.(?:skip|xfail|importorskip))\s*\(|"
+    r"\braise\s+(?:unittest\.)?SkipTest\b|"
+    r"\bDISABLED_\w|\bGTEST_SKIP\b|"
     r"\b(?:time\.sleep|std::this_thread::sleep_for)\s*\("
 )
 BUILTIN_GENERICS = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})
@@ -206,18 +208,22 @@ def check_branch_commits(repo, merge_base):
 
 def evaluated_annotations(tree):
     """Yield the annotations Python evaluates: signatures, and module or class variables, but not function locals."""
-    functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    in_function = {id(n) for func in functions for n in ast.walk(func)}
-    for func in functions:
-        a = func.args
-        for arg in a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]:
-            if arg is not None and arg.annotation:
-                yield arg.annotation
-        if func.returns:
-            yield func.returns
-    for node in ast.walk(tree):
-        if isinstance(node, ast.AnnAssign) and id(node) not in in_function:
+    stack = [(tree, False)]
+    while stack:
+        node, in_function = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = node.args
+            for arg in a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]:
+                if arg is not None and arg.annotation:
+                    yield arg.annotation
+            if node.returns:
+                yield node.returns
+            in_function = True
+        elif isinstance(node, ast.ClassDef):
+            in_function = False
+        elif isinstance(node, ast.AnnAssign) and not in_function:
             yield node.annotation
+        stack.extend((child, in_function) for child in ast.iter_child_nodes(node))
 
 
 def check_python_file(repo, rel_path, py_target):
