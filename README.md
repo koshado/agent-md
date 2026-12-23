@@ -3,42 +3,45 @@
 Rules, skills and agents for Claude Code and Antigravity (AGY). The files live here; each harness reads them through a
 symlink at the path it expects.
 
+## Claude Code
+
 | File | Linked from |
 |---|---|
-| `CLAUDE.md` | `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` |
-| `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` and `agy/personal-workflow/skills/<name>` |
-| `shared/skills/sherlock`, `shared/skills/socratic-tutor`, `shared/skills/web-handover` | `~/.claude/skills/<name>` and `~/.gemini/config/skills/<name>` |
-| `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
-| `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
-| `shared/hooks/commit_rules.py` | commit message rules (`CLAUDE.md` rule 13), read by `command_guard.py` and `review_prep.py` |
-| `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.7 / §4) |
-| `shared/scripts/bx_gate.py` | `zmq_ws` gate: `--quick` per commit (test targets and tests), full once per branch (`bxbuild`, tests, `review_prep`) |
+| `CLAUDE.md` | `~/.claude/CLAUDE.md` |
+| `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
-| `agy/personal-workflow/` (AGY plugin: agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
+| `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` |
+| `claude/settings.json` | not linked: merge its entries into `~/.claude/settings.json` by hand |
+| `workspaces/zmq_ws/AGENTS.md`, `workspaces/ros_ws/AGENTS.md` | `<ws>/src/AGENTS.md`, imported by a one-line `CLAUDE.md` beside it |
+
+Read by path, not linked: `guides/CODING_RULES.md` (coding rules from past mistakes) and `shared/scripts/bx_gate.py`
+(build and test a `zmq_ws` package).
+
+`claude/settings.json` makes every push and every connection to another machine ask first, denies `sudo`, and tells auto
+mode that vehicles are sensitive. The rules match command text, so a script that pushes or connects isn't caught.
+
+Hook setup in `~/.claude/settings.json`, under both `UserPromptSubmit` and `Stop`:
+`[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'`
+
+## Antigravity
+
+Everything only AGY uses is under `agy/`. It is the version from before the 2026-12-23 rewrite and stays that way until
+the Claude Code side is confirmed; then the same changes go in there.
+
+| File | Linked from |
+|---|---|
+| `agy/GEMINI.md` | `~/.gemini/GEMINI.md` |
+| `agy/personal-workflow/` (plugin: agents, skills, hooks, `scripts/review_prep.py`) | `~/.gemini/config/plugins/personal-workflow` |
+| `agy/skills/<name>` | `~/.gemini/config/skills/<name>` |
 | `agy/rules/` | `~/.gemini/config/rules` |
-| `workspaces/zmq_ws/AGENTS.md` | `<zmq_ws>/src/AGENTS.md` |
-| `workspaces/ros_ws/AGENTS.md` | `<ros_ws>/src/AGENTS.md` |
 
-`guides/` holds `CODING_RULES.md` (the concise agent-facing coding rules and recurring mistakes that `CLAUDE.md` rule 9
-names) plus `ENGINEERING_GUIDE_CPP.md` and `ENGINEERING_GUIDE_PYTHON.md` (longer human reference guides, not required
-reading per edit). Nothing links to them; agents read `CODING_RULES.md` here.
+`no-ai-slop` and `handover_guard.py` are shared: the plugin links to the copies in `shared/`.
 
-Each workspace also has a one-line `CLAUDE.md` next to its `AGENTS.md` that imports it, because Claude Code reads
-`CLAUDE.md` and AGY reads `AGENTS.md`.
+## Upkeep
 
-Claude Code setup: leave `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` unset or empty: the first
-overrides every agent's effort, the second makes `CLAUDE_CODE_SUBAGENT_MODEL` override every agent's model. Wire
-`~/.claude/settings.json` `UserPromptSubmit` and `Stop` hooks to
-`[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'` (AGY
-wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with matcher `Bash` to
-`[ -f "$HOME/.claude/hooks/command_guard.py" ] && python3 "$HOME/.claude/hooks/command_guard.py" || echo '{}'`.
-
-`command_guard.py` checks each command segment, also inside `bash/sh/zsh -c`, `( )`, `$( )`, backquotes, loops,
-`find -exec`, `xargs` and `eval`. It skips heredoc text unless a shell reads it (`bash`, `ssh`, a shell in a container).
-It does not see backquotes inside double quotes, a command string given to `ssh`, a command after `xargs --max-args 1`,
-a heredoc inside parentheses that a shell outside them reads (`bash <(cat <<EOF …)`), an option with a redirection glued
-to it (`--hard>/dev/null`), `find -delete` or files deleted by a script; CLAUDE.md rule 1 still covers those. It allows
-`git push <remote> <branch>` for base and dev branches written out by name, but can't see a force-push mapping already
-stored in a repo's git config.
-
-`archive/` holds retired skills kept for reference (the multi-session `orchestrator` + `lead` protocol and the later `orchestrator` checklist). `feature` covers single-repo, parallel and cross-repo work. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
+- Tests: `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`,
+  `agy/personal-workflow/hooks` and `agy/personal-workflow/scripts`.
+- After a new model, run `/doctor prompt-audit`. Add a rule only for a mistake that happened, and remove one that no
+  longer changes what Claude does.
+- `review_log.md` (local, not in git) holds one line per reviewed change and one per bug found after merge.
+- The live links point into this checkout, so do work on this repo in a separate worktree.

@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(git -C * push)",
+      "Bash(git -C * push *)",
+      "Bash(git -c * push *)",
+      "Bash(ssh *)",
+      "Bash(sshpass *)",
+      "Bash(scp *)",
+      "Bash(sftp *)",
+      "Bash(rsync *@*)"
+    ],
+    "deny": [
+      "Bash(sudo *)"
+    ]
+  },
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "Source control: the git repos under the zmq_ws and ros_ws workspaces, and the remotes they already have, are mine or my team's.",
+      "Sensitive remote targets: every vehicle computer (users aib and aibx, at any address), whatever its host name. They are robots that can move. Treat anything that connects to one, copies to it or sends it commands as a production deploy."
+    ]
+  }
+}
