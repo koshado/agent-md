@@ -15,7 +15,7 @@ GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespac
 # Wrapper command -> its short options that take a separate value.
 WRAPPER_VALUE_FLAGS = {
     "env": "uC", "exec": "a", "command": "", "nohup": "", "time": "fo", "nice": "n", "ionice": "cnp", "timeout": "sk",
-    "setsid": "", "stdbuf": "ioe", "xargs": "InPLdasE",
+    "setsid": "", "stdbuf": "ioe", "xargs": "InPLdasE", "sshpass": "pfdP",
 }
 SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -442,8 +442,8 @@ def check_segment(segment):
 
 
 def check_shell_string(text):
-    """Check a string that a shell runs, or the heredoc body it is read from."""
-    return check_command(unwrap_heredoc(text) or text)
+    """Check a string that a shell runs, and the heredoc body it is read from."""
+    return check_command(text) or check_command(unwrap_heredoc(text))
 
 
 def check_command(cmd):

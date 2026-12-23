@@ -265,6 +265,8 @@ class CommandGuardTests(unittest.TestCase):
     def test_heredoc_read_by_a_remote_or_container_shell_is_checked(self):
         for cmd in (
             "ssh host <<'EOF'\nsudo ls\nEOF", "ssh host 'bash -s' <<'EOF'\nrm -rf x\nEOF",
+            "sshpass -e ssh host 'bash -s' <<'EOF'\nsudo ls\nEOF", "sshpass -p x ssh host <<'EOF'\nsudo ls\nEOF",
+            "bash -c \"$(cat <<'EOF'\nls\nEOF\n); rm -rf y\"",
             "docker exec -i c bash <<'EOF'\nrm -rf x\nEOF", "cat <<'EOF' | ssh host\nrm -rf x\nEOF",
             "bash -c \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"", "eval \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"",
         ):
