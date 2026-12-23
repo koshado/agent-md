@@ -2,5 +2,5 @@
   "name": "personal-workflow",
   "displayName": "Personal Workflow",
   "version": "1.0.0",
-  "description": "Gemini/Antigravity equivalents of personal feature and no-ai-slop skills plus diff-reviewer and Explore subagents."
+  "description": "Personal feature and no-ai-slop skills, diff-reviewer and Explore subagents, and command and handover guard hooks."
 }

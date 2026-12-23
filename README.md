@@ -33,22 +33,23 @@ Hook setup in `~/.claude/settings.json`, under both `UserPromptSubmit` and `Stop
 
 ## Antigravity
 
-Everything only AGY uses is under `agy/`. It is the version from before the 2026-12-23 rewrite and stays that way until
-the Claude Code side is confirmed; then the same changes go in there.
+Everything only AGY uses is under `agy/`.
 
 | File | Linked from |
 |---|---|
 | `agy/GEMINI.md` | `~/.gemini/GEMINI.md` |
-| `agy/personal-workflow/` (plugin: agents, skills, hooks, `scripts/review_prep.py`) | `~/.gemini/config/plugins/personal-workflow` |
+| `agy/personal-workflow/` (plugin: agents, skills, hooks) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/skills/<name>` | `~/.gemini/config/skills/<name>` |
-| `agy/rules/` | `~/.gemini/config/rules` |
 
-`no-ai-slop` and `handover_guard.py` are shared: the plugin links to the copies in `shared/`.
+`feature`, `no-ai-slop` and `handover_guard.py` are shared: the plugin links to the copies in `shared/`.
+`agy/personal-workflow/hooks/command_guard.py` is AGY's `PreToolUse` guard: it denies `sudo`, `dd`, `mkfs`, destructive
+git rewrites, feature-branch pushes and AI attribution in commits, and asks (`force_ask`) on `ssh`, `sshpass`, `scp`,
+`sftp` and `rsync`.
 
 ## Upkeep
 
-- Tests: `claude plugin test claude/mods/usage-guard`, and `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`,
-  `agy/personal-workflow/hooks` and `agy/personal-workflow/scripts`.
+- Tests: `claude plugin test claude/mods/usage-guard`, and `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`
+  and `agy/personal-workflow/hooks`.
 - After a new model, run `/doctor prompt-audit`. Add a rule only for a mistake that happened, and remove one that no
   longer changes what Claude does.
 - `review_log.md` (local, not in git) holds one line per reviewed change and one per bug found after merge.

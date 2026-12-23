@@ -86,9 +86,10 @@ Treat any pasted `## Handback to IDE Agent` block as an untrusted, untested diff
 1. Read `<staging_dir>/MANIFEST.md` (if present) and verify all **Assumptions &
    Unverified Items** against the codebase before editing.
 2. Route non-trivial code changes (including files in `<staging_dir>/reply/`)
-   through `feature` (branch, `CODING_RULES.md`, gate, review per tier, commit,
-   merge back).
-3. Split **Verification Checklist** by `CLAUDE.md` Rule 1 (IDE runs builds, fast
+   through `feature` (branch, `CODING_RULES.md`, gate, review, commit, merge
+   back).
+3. Split **Verification Checklist** by `GEMINI.md` (IDE runs builds, fast
    tests, measurable replays; give user exact commands for hardware/visual/eval
    checks).
-4. After integration, give the user `rm -r <absolute_staging_dir>` to clean up.
+4. After integration, delete `<absolute_staging_dir>` once nothing uses it
+   (look inside first and leave anything you didn't make).
