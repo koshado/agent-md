@@ -8,17 +8,14 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir, "hooks"))
+import commit_rules
+
 TEST_PATH_RE = re.compile(
     r"(?:^|/)(?:tests?|spec|__tests__)/|(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+)$",
     re.IGNORECASE,
 )
 HAZARD_HEADING_RE = re.compile(r"^#{1,6}\s+what can break\b", re.IGNORECASE)
-CONVENTIONAL_RE = re.compile(
-    r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
-    r"(\([a-zA-Z0-9._/-]+\))?: (.+)$"
-)
-AI_ATTRIBUTION_RE = re.compile(r"\b(?:co-authored-by:|generated\s+with\b)", re.IGNORECASE)
-VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 
 DOC_EXTS = (".md", ".txt", ".rst")
 DOC_NAMES = frozenset({".gitignore", "license"})
@@ -193,24 +190,7 @@ def check_branch_commits(repo, merge_base):
         if not rec or "\x1f" not in rec:
             continue
         sha, body = rec.split("\x1f", 1)
-        if AI_ATTRIBUTION_RE.search(body):
-            errors.append("commit %s: contains AI attribution" % sha)
-        subject = body.splitlines()[0].strip() if body.strip() else ""
-        if not subject:
-            continue
-        if len(subject) > 50:
-            errors.append("commit %s: subject %d chars (limit 50)" % (sha, len(subject)))
-        if subject.endswith("."):
-            errors.append("commit %s: subject ends with period" % sha)
-        m = CONVENTIONAL_RE.match(subject)
-        if not m:
-            errors.append("commit %s: not Conventional Commits: %r" % (sha, subject))
-            continue
-        desc = m.group(3).lstrip()
-        if desc and desc[0].isupper():
-            errors.append("commit %s: uppercase after prefix: %r" % (sha, subject))
-        if desc and desc.split()[0].lower() in VAGUE_VERBS:
-            errors.append("commit %s: vague verb %r" % (sha, desc.split()[0]))
+        errors.extend("commit %s: %s" % (sha, p) for p in commit_rules.message_problems(body))
     return errors
 
 

@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 import itertools
 import json
+import os
 import re
 import shlex
 import sys
 
-CONVENTIONAL_RE = re.compile(
-    r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
-    r"(\([a-zA-Z0-9._/-]+\))?: (.+)$"
-)
-AI_ATTRIBUTION_RE = re.compile(r"\b(?:co-authored-by:|generated\s+with\b)", re.IGNORECASE)
-VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import commit_rules
+
 GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
 # Wrapper command -> its short options that take a separate value.
 WRAPPER_VALUE_FLAGS = {
@@ -271,26 +269,8 @@ def check_commit_messages(sub_args):
     messages = [unwrap_heredoc(m) for m in messages]
     if any(m is None for m in messages):
         return None
-    full_msg = "\n\n".join(messages)
-    if AI_ATTRIBUTION_RE.search(full_msg):
-        return "Commit message must not contain AI attribution (`Co-Authored-By` or `Generated with`)."
-    subject = messages[0].splitlines()[0].strip() if messages[0].strip() else ""
-    if not subject:
-        return None
-    if len(subject) > 50:
-        return "Commit subject is %d chars (limit 50): %r" % (len(subject), subject)
-    if subject.endswith("."):
-        return "Commit subject must not end with a period: %r" % (subject,)
-    m = CONVENTIONAL_RE.match(subject)
-    if not m:
-        return "Commit subject must use Conventional Commits `type(scope): subject`: %r" % (subject,)
-    desc = m.group(3).lstrip()
-    if desc[0].isupper():
-        return "Commit subject must be lowercase after the prefix: %r" % (subject,)
-    first_word = desc.split()[0].lower()
-    if first_word in VAGUE_VERBS:
-        return "Commit subject uses vague verb %r; name the specific change instead." % (first_word,)
-    return None
+    problems = commit_rules.message_problems("\n\n".join(messages))
+    return "Commit %s." % problems[0] if problems else None
 
 
 PUSH_SAFE_FLAGS = frozenset({"-q", "--quiet", "-v", "--verbose", "-u", "--set-upstream"})

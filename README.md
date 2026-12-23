@@ -10,6 +10,7 @@ symlink at the path it expects.
 | `shared/skills/sherlock`, `shared/skills/socratic-tutor`, `shared/skills/web-handover` | `~/.claude/skills/<name>` and `~/.gemini/config/skills/<name>` |
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
+| `shared/hooks/commit_rules.py` | commit message rules (`CLAUDE.md` rule 13), read by `command_guard.py` and `review_prep.py` |
 | `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.7 / §4) |
 | `shared/scripts/bx_gate.py` | `zmq_ws` gate: `--quick` per commit (test targets and tests), full once per branch (`bxbuild`, tests, `review_prep`) |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
