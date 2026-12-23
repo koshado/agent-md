@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
 import itertools
 import json
-import os
 import re
 import shlex
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import commit_rules
-
 GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
-# Wrapper command -> its short options that take a separate value.
 WRAPPER_VALUE_FLAGS = {
     "env": "uC", "exec": "a", "command": "", "nohup": "", "time": "fo", "nice": "n", "ionice": "cnp", "timeout": "sk",
     "setsid": "", "stdbuf": "ioe", "xargs": "InPLdasE", "sshpass": "pfdP",
@@ -20,19 +15,38 @@ ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC_RE = re.compile(r"<<-?\s*\\?(['\"]?)([^\s'\"<>|&;()`]+)\1")
 SHELLS = frozenset({"bash", "sh", "zsh"})
 CONTAINER_CMDS = frozenset({"docker", "podman", "kubectl"})
+REMOTE_CMDS = frozenset({"ssh", "sshpass", "scp", "sftp", "rsync"})
 REDIRECT_RE = re.compile(r"^(?:\d*|&)(?:>>?|<)(.*)$")
 SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
+AI_ATTRIBUTION_RE = re.compile(r"\b(?:co-authored-by:|generated\s+with\b)", re.IGNORECASE)
 
 AMEND_REASON = "Never amend a commit; add a new one. To undo one: `git revert --no-commit <commit>`, then commit."
 
 FALLBACK_CHECKS = (
-    (re.compile(r"(?:^|[;&|\n])\s*sudo\b"), "Never run `sudo`; give the exact command to the user."),
-    (re.compile(r"(?:^|[;&|\n])\s*rm\s+-[a-zA-Z]*[rR]"), "Never run recursive `rm`; give the exact command to the user."),
-    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bpush\b"), "Can't parse this push; run `git push origin <branch>` on its own."),
-    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\breset\s+--hard\b"), "Never run `git reset --hard`; give the exact command to the user."),
-    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bcommit\b[^;&|\n]*\s--am(?:e|en|end)?\b"), AMEND_REASON),
+    ("deny", re.compile(r"(?:^|[;&|\n])\s*sudo\b"), "Never run `sudo`; give the exact command to the user."),
+    ("deny", re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bpush\b"), "Can't parse this push; run `git push origin <branch>` on its own."),
+    ("deny", re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\breset\s+--hard\b"), "Never run `git reset --hard`; give the exact command to the user."),
+    ("deny", re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bcommit\b[^;&|\n]*\s--am(?:e|en|end)?\b"), AMEND_REASON),
+    ("force_ask", re.compile(r"(?:^|[;&|\n])\s*(?:ssh|sshpass|scp|sftp|rsync)\b"), "Confirm remote/transfer command before running."),
 )
+
+PUSH_SAFE_FLAGS = frozenset({"-q", "--quiet", "-v", "--verbose", "-u", "--set-upstream"})
+FEATURE_BRANCH_RE = re.compile(r"^(?:feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)/")
+PUSH_CONFIG_KEY_RE = re.compile(r"^remote\..+\.(?:push|mirror)$", re.IGNORECASE)
+
+
+def pick_stricter(first, second):
+    """Return the stricter of two (decision, reason) pairs; deny beats force_ask beats None."""
+    if not first:
+        return second
+    if not second:
+        return first
+    if first[0] == "deny":
+        return first
+    if second[0] == "deny":
+        return second
+    return first
 
 
 def runs_shell(segment):
@@ -165,7 +179,7 @@ def split_segments(cmd):
     return [s.strip() for s in segments if s.strip()]
 
 
-def strip_wrappers(tokens):
+def strip_wrappers(tokens, wrappers_seen=None):
     """Skip leading env assignments, shell keywords and command wrappers with their options."""
     idx = 0
     while idx < len(tokens):
@@ -183,6 +197,8 @@ def strip_wrappers(tokens):
                 return []
             value_at = next((k for k, c in enumerate(opt) if k and c in WRAPPER_VALUE_FLAGS[wrapper]), None)
             idx += 2 if not opt.startswith("--") and value_at == len(opt) - 1 else 1
+        if wrappers_seen is not None:
+            wrappers_seen.append(wrapper)
         if wrapper == "timeout":
             idx += 1
     return tokens[idx:]
@@ -242,7 +258,7 @@ def unwrap_heredoc(msg):
 
 
 def check_commit_messages(sub_args):
-    """Enforce CLAUDE.md rule 13 on inline `-m` commit messages."""
+    """Block AI attribution in inline `-m` commit messages."""
     messages = []
     i = 0
     while i < len(sub_args):
@@ -254,7 +270,6 @@ def check_commit_messages(sub_args):
         if a.startswith("--message="):
             messages.append(a[len("--message=") :])
         elif a.startswith("-") and not a.startswith("--") and "m" in a[1:]:
-            # Short flags may be combined (`-am`); only boolean flags may precede `m`.
             pos = a.index("m", 1)
             if set(a[1:pos]) <= COMMIT_BOOL_FLAGS:
                 if pos + 1 < len(a):
@@ -269,13 +284,9 @@ def check_commit_messages(sub_args):
     messages = [unwrap_heredoc(m) for m in messages]
     if any(m is None for m in messages):
         return None
-    problems = commit_rules.message_problems("\n\n".join(messages))
-    return "Commit %s." % problems[0] if problems else None
-
-
-PUSH_SAFE_FLAGS = frozenset({"-q", "--quiet", "-v", "--verbose", "-u", "--set-upstream"})
-FEATURE_BRANCH_RE = re.compile(r"^(?:feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)/")
-PUSH_CONFIG_KEY_RE = re.compile(r"^remote\..+\.(?:push|mirror)$", re.IGNORECASE)
+    if AI_ATTRIBUTION_RE.search("\n\n".join(messages)):
+        return "Never include AI attribution (`Co-Authored-By` or `Generated with`) in commit messages."
+    return None
 
 
 def drop_redirections(args):
@@ -333,7 +344,6 @@ def check_git(args):
     if sub == "reset" and "--hard" in sub_args:
         return "Never run `git reset --hard`; give the exact command to the user."
     if sub == "branch" and (has_long_option(sub_args, "--delete", min_len=3) or has_short_flag(sub_args, ("d", "D"))):
-        # -d refuses an unmerged branch, so only force (-D, -f) and remote-tracking (-r) deletes stay the user's.
         if has_short_flag(sub_args, ("D", "f", "r")) or has_long_option(sub_args, "--force", "--remotes"):
             return "Never force-delete branches (`git branch -D`); give the exact command to the user."
         return None
@@ -385,96 +395,102 @@ def check_segment(segment):
     try:
         tokens = shlex.split(segment)
     except ValueError:
-        for pat, reason in FALLBACK_CHECKS:
+        verdict = None
+        for decision, pat, reason in FALLBACK_CHECKS:
             if pat.search(segment):
-                return reason
-        return None
-    stripped = strip_wrappers(tokens)
-    env_prefix = tokens[: len(tokens) - len(stripped)]
+                verdict = pick_stricter(verdict, (decision, reason))
+                if verdict[0] == "deny":
+                    return verdict
+        return verdict
+    wrappers_seen = []
+    stripped = strip_wrappers(tokens, wrappers_seen)
+    prefix = tokens[: len(tokens) - len(stripped)]
     tokens = stripped
+    used_sshpass = "sshpass" in wrappers_seen
+    if any(ENV_ASSIGN_RE.match(t) and t.startswith("GIT_CONFIG") for t in prefix):
+        return ("deny", "Never set GIT_CONFIG* variables for a command; they can turn a push into a force push.")
     if not tokens:
+        if used_sshpass:
+            return ("force_ask", "Confirm `sshpass` command before running.")
         return None
-    if any(ENV_ASSIGN_RE.match(t) and t.startswith("GIT_CONFIG") for t in env_prefix):
-        return "Never set GIT_CONFIG* variables for a command; they can turn a push into a force push."
     cmd = tokens[0].rsplit("/", 1)[-1]
     args = tokens[1:]
     if cmd == "sudo":
-        return "Never run `sudo`; give the exact command to the user."
+        return ("deny", "Never run `sudo`; give the exact command to the user.")
     if cmd == "dd":
-        return "Never run `dd`; give the exact command to the user."
+        return ("deny", "Never run `dd`; give the exact command to the user.")
     if cmd == "mkfs" or cmd.startswith("mkfs."):
-        return "Never run `%s`; give the exact command to the user." % (cmd,)
-    if cmd == "rm" and ("--recursive" in args or has_short_flag(args, ("r", "R"))):
-        return "Never run recursive `rm`; give the exact command to the user."
+        return ("deny", "Never run `%s`; give the exact command to the user." % (cmd,))
     if cmd == "export" and any(a.startswith("GIT_CONFIG") for a in args):
-        return "Never export GIT_CONFIG* variables; they can turn a push into a force push."
+        return ("deny", "Never export GIT_CONFIG* variables; they can turn a push into a force push.")
     if cmd == "git":
-        return check_git(args)
+        reason = check_git(args)
+        if reason:
+            return ("deny", reason)
     if cmd == "eval":
-        return check_shell_string(" ".join(args))
+        verdict = check_shell_string(" ".join(args))
+        if verdict and verdict[0] == "deny":
+            return verdict
+        return pick_stricter(verdict, ("force_ask", "Confirm `sshpass` command before running.") if used_sshpass else None)
     if cmd == "find":
+        verdict = None
         for i, a in enumerate(args):
             if a in ("-exec", "-execdir"):
                 inner = itertools.takewhile(lambda t: t not in (";", "+"), args[i + 1 :])
-                reason = check_command(" ".join(map(shlex.quote, inner)))
-                if reason:
-                    return reason
+                verdict = pick_stricter(verdict, check_command(" ".join(map(shlex.quote, inner))))
+                if verdict and verdict[0] == "deny":
+                    return verdict
+        if verdict:
+            return verdict
     if cmd in SHELLS:
         inner = extract_shell_c_command(args)
         if inner is not None:
-            return check_shell_string(inner)
+            verdict = check_shell_string(inner)
+            if verdict and verdict[0] == "deny":
+                return verdict
+            return pick_stricter(verdict, ("force_ask", "Confirm `sshpass` command before running.") if used_sshpass else None)
+    if cmd in REMOTE_CMDS or used_sshpass:
+        label = "sshpass" if used_sshpass and cmd not in REMOTE_CMDS else cmd
+        return ("force_ask", "Confirm `%s` command before running." % (label,))
     return None
 
 
 def check_shell_string(text):
     """Check a string that a shell runs, and the heredoc body it is read from."""
     body = unwrap_heredoc(text)
-    return check_command(text) or (check_command(body) if body != text else None)
+    first = check_command(text)
+    if first and first[0] == "deny":
+        return first
+    second = check_command(body) if body != text else None
+    return pick_stricter(first, second)
 
 
 def check_command(cmd):
     if not isinstance(cmd, str) or not cmd.strip():
         return None
+    verdict = None
     for seg in split_segments(cmd):
-        reason = check_segment(seg)
-        if reason:
-            return reason
-    return None
+        verdict = pick_stricter(verdict, check_segment(seg))
+        if verdict and verdict[0] == "deny":
+            return verdict
+    return verdict
 
 
 def evaluate(payload):
-    is_agy = "hookEventName" in payload
-    if is_agy:
-        if payload.get("hookEventName") != "PreToolUse":
-            return {}
-        tc = payload.get("toolCall")
-        if not isinstance(tc, dict) or tc.get("name") != "run_command":
-            return {"decision": "allow"}
-        args = tc.get("args")
-        cmd = (args.get("CommandLine") or args.get("commandLine")) if isinstance(args, dict) else None
-    else:
-        if payload.get("hook_event_name") != "PreToolUse":
-            return {}
-        if payload.get("tool_name") != "Bash":
-            return {}
-        tool_input = payload.get("tool_input")
-        cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if payload.get("hookEventName") != "PreToolUse":
+        return {}
+    tc = payload.get("toolCall")
+    if not isinstance(tc, dict) or tc.get("name") != "run_command":
+        return {"decision": "allow"}
+    args = tc.get("args")
+    cmd = (args.get("CommandLine") or args.get("commandLine")) if isinstance(args, dict) else None
     try:
-        reason = check_command(cmd)
+        verdict = check_command(cmd)
     except RecursionError:
-        reason = "Can't parse this command: it is nested too deeply."
-    if not reason:
-        # AGY PreToolUse requires an explicit decision (empty {} denies); Claude Code treats {} as pass-through.
-        return {"decision": "allow"} if is_agy else {}
-    if is_agy:
-        return {"decision": "deny", "reason": reason}
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }
+        verdict = ("deny", "Can't parse this command: it is nested too deeply.")
+    if not verdict:
+        return {"decision": "allow"}
+    return {"decision": verdict[0], "reason": verdict[1]}
 
 
 def main():
