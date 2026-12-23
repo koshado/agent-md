@@ -1,8 +1,7 @@
 # Coding rules and recurring mistakes
 
 Agent-facing coding rules for our repos: target constraints, non-default conventions, and real mistakes caught in past
-reviews and field checks. For deeper design background and vetted references, see `ENGINEERING_GUIDE_CPP.md` and
-`ENGINEERING_GUIDE_PYTHON.md` (human reference; not required reading per edit).
+reviews and field checks.
 
 ## Boundaries, config and numbers
 - **Check finiteness before range checks or casts.** `x > 0` accepts `+inf` (YAML `.inf` reached `std::lround(NaN)` in
@@ -41,8 +40,7 @@ reviews and field checks. For deeper design background and vetted references, se
 
 ## Python, interactive tools and scripts
 - **Keep Python 3.8 compatible by default.** No `zip(..., strict=True)`, `str.removeprefix`/`removesuffix`, `match`, or
-  `dict | dict`. Add `from __future__ import annotations` before using `X | Y` type annotations. (`review_prep.py`
-  enforces this unless `--py-target` overrides it.)
+  `dict | dict`. Add `from __future__ import annotations` before using `X | Y` type annotations.
 - **Never test NumPy array truthiness.** `if not arr:` raises `ValueError` on multi-element arrays (caught in
   `beex2video.py`). Write `if arr is None or arr.size == 0:`.
 - **Make user-data writes atomic and failure cleanup clean.** For annotations, labels or configs, write to a temp file
@@ -52,8 +50,6 @@ reviews and field checks. For deeper design background and vetted references, se
   heavy I/O. Reset transient input state (active drag, Space/modifier keys, shifted digits like `!@#$%`) on menus, focus
   loss and frame steps. Release large pixmaps/dialogs explicitly rather than relying on deferred `deleteLater()` across
   synchronous rounds.
-- **Shell, git and hook parsers:** handle unquoted heredocs, embedded newlines, single `&`, abbreviated flags, and git
-  renames (check both `old_path` and `new_path` on `R` status).
 
 ## Design and tests
 - **Don't pile on flags or hard-code current configs.** Prefer append-only, data-driven config structures over adding
@@ -68,5 +64,4 @@ reviews and field checks. For deeper design background and vetted references, se
   bias AI agents and reviewers.
 
 ---
-*Maintenance: when a mistake class repeats across reviews or field checks, add a one-line rule here, or add a static
-check to `shared/scripts/review_prep.py` if it can be checked deterministically.*
+*Maintenance: when a mistake class repeats across reviews or field checks, add a one-line rule here.*

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""One-command gate for zmq_ws bxmw packages: full (bxbuild, tests, review_prep) or --quick per commit."""
+"""One-command check for zmq_ws bxmw packages: full (bxbuild, tests), --quick per commit, or --worktree."""
 import argparse
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import review_prep as rp
-
+CPP_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx")
+SHARED_SOURCES = ("bxmw", "bxschema")
 BUILD_ERR_RE = re.compile(
     r"(?:\berror:|\bfatal error:|\bundefined reference\b|\bCMake Error\b|\bFAILED:)",
     re.IGNORECASE,
@@ -216,9 +216,68 @@ def newest_mtime(root_dir, suffixes):
     return newest
 
 
-def build_quick(ws, pkg, repo):
-    """Build the unit_test_* targets in the package's existing tree, or every target when none are known or the
-    CMake files changed (no bxbuild checks or install). Returns (step, target names)."""
+def prepare_worktree(main_ws, root, pkg):
+    """Set up a task folder `root` (holding src/<pkg> as a git worktree) to build against the main workspace's packages.
+    Returns the configure step, or None when the package is already configured."""
+    repo = resolve_repo(root, pkg)
+    build_dir = os.path.join(root, "build", pkg)
+    for name in SHARED_SOURCES:
+        link = os.path.join(root, "src", name)
+        if name == pkg or (os.path.isdir(link) and not os.path.islink(link)):
+            raise RuntimeError("%s must be changed in the main checkout: every package builds against that copy." % name)
+        if not os.path.lexists(link):
+            os.symlink(os.path.join(main_ws, "src", name), link)
+    if os.path.islink(build_dir) or os.path.islink(repo):
+        raise RuntimeError("%s and %s must be real folders of the task folder, not links." % (repo, build_dir))
+    os.makedirs(build_dir, exist_ok=True)
+    bxmw_build = os.path.join(root, "build", "bxmw")
+    if not os.path.lexists(bxmw_build):
+        os.symlink(os.path.join(main_ws, "build", "bxmw"), bxmw_build)
+    for name in ("config", "launch"):
+        src = os.path.join(repo, name)
+        if os.path.isdir(src):
+            dst = os.path.join(build_dir, name)
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+    if os.path.isfile(os.path.join(build_dir, "Makefile")):
+        return None
+    main_build = os.path.join(main_ws, "build")
+    prefixes = [os.path.join(main_build, d) for d in sorted(os.listdir(main_build)) if d != pkg and os.path.isdir(os.path.join(main_build, d))]
+    cmd = [
+        cmake_command(os.path.join(main_ws, "build", pkg)), "-S", repo, "-B", build_dir,
+        "-DCMAKE_INSTALL_PREFIX=" + build_dir, "-DCMAKE_PREFIX_PATH=" + ";".join(prefixes),
+    ]
+    if shutil.which("ccache"):
+        cmd += ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"]
+    t0 = time.perf_counter()
+    proc = subprocess.run(cmd, env=bx_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, check=False)
+    dt = time.perf_counter() - t0
+    return {"name": "configure", "returncode": proc.returncode, "elapsed_s": dt, "output": summarize_build_output(proc.stdout, proc.returncode)}
+
+
+def format_worktree(root, pkg):
+    """Format the task folder's own copy of `pkg`: the tool looks for src/ in its working folder first."""
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        [os.path.join(root, "build", "bxmw", "compile_check_syntax"), "--clangformat", pkg],
+        cwd=root,
+        env=bx_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, time.perf_counter() - t0
+
+
+def worktree_env(root):
+    """bx_env with ccache set to share compiled files between task folders."""
+    return dict(bx_env(), CCACHE_BASEDIR=root, CCACHE_NOHASHDIR="1")
+
+
+def build_quick(ws, pkg, repo, all_targets=False, env=None):
+    """Build the unit_test_* targets in the package's existing tree, or every target when asked, when none are known or
+    when the CMake files changed (no bxbuild checks or install). Returns (step, target names)."""
     build_dir = os.path.join(ws, "build", pkg)
     if not os.path.isfile(os.path.join(build_dir, "CMakeCache.txt")):
         raise RuntimeError("%s is not configured; run the full gate (without --quick) once first." % build_dir)
@@ -226,11 +285,11 @@ def build_quick(ws, pkg, repo):
     makefile = os.path.join(build_dir, "Makefile")
     cmake_changed = not os.path.isfile(makefile) or newest_mtime(repo, CMAKE_SUFFIXES) > os.path.getmtime(makefile)
     cmd = [cmake_command(build_dir), "--build", build_dir, "--parallel", str(QUICK_JOBS)]
-    if targets and not cmake_changed:
+    if targets and not cmake_changed and not all_targets:
         for name in targets:
             cmd += ["--target", name]
     t0 = time.perf_counter()
-    proc = subprocess.run(cmd, env=bx_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, check=False)
+    proc = subprocess.run(cmd, env=env or bx_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, check=False)
     dt = time.perf_counter() - t0
     name = "build-tests" if "--target" in cmd else "build-all"
     if proc.returncode == 0 and "--target" not in cmd:
@@ -260,67 +319,100 @@ def stale_warning(exe, newest_src):
     return []
 
 
+def run_shell_command(repo, cmd):
+    """Run a fast test command in `repo` and return a step with the last lines of its output."""
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        cmd,
+        cwd=repo,
+        shell=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        check=False,
+    )
+    lines = [l for l in proc.stdout.splitlines() if l.strip()]
+    return {
+        "name": "cmd:" + cmd.split()[0],
+        "returncode": proc.returncode,
+        "elapsed_s": time.perf_counter() - t0,
+        "output": (lines[-3:] if proc.returncode == 0 else lines[-25:]) or ["(no output)"],
+    }
+
+
 def run_gate(
     pkg,
     ws,
-    base=None,
     do_format=False,
     do_build=True,
     do_test=True,
     quick=False,
-    py_target=(3, 8),
+    worktree=None,
     extra_test_cmds=None,
     proc_root="/proc",
 ):
+    """Run the checks in order and return their steps; a failed format, syntax or build step ends the run."""
     steps = []
+    main_ws = ws
+    if worktree:
+        ws = os.path.abspath(worktree)
     repo = resolve_repo(ws, pkg)
     if not os.path.isdir(repo):
         raise RuntimeError("Package directory not found: %s" % repo)
-    if quick:
+    in_tree = bool(quick or worktree)
+    if in_tree:
         do_build, do_test = False, True
 
-    if do_build or quick:
-        running = find_running_bxbuilds(proc_root=proc_root, ws=ws)
+    if do_build or in_tree:
+        running = find_running_bxbuilds(proc_root=proc_root, ws=main_ws)
         if running:
             pids = ", ".join("%d (%s)" % (p, c) for p, c in running)
             raise RuntimeError("Another bxtool_build is running (%s); wait before building to protect build/bxmw." % pids)
 
+    if worktree:
+        configured = prepare_worktree(main_ws, ws, pkg)
+        if configured is not None:
+            steps.append(configured)
+            if configured["returncode"] != 0:
+                return steps
+
     if do_format:
-        rc, out, dt = run_bx_alias(ws, "bxclangformat %s" % shlex.quote(pkg))
+        rc, out, dt = format_worktree(ws, pkg) if worktree else run_bx_alias(ws, "bxclangformat %s" % shlex.quote(pkg))
         lines = [l for l in out.splitlines() if l.strip()]
         steps.append({"name": "format", "returncode": rc, "elapsed_s": dt, "output": lines[-3:] if rc == 0 else lines[-20:]})
         if rc != 0:
-            return steps, None
+            return steps
 
     # bxbuild runs the critical check before compiling every package but bxmw; quick leaves it to the full gate.
     syn = None if (quick or (do_build and pkg != "bxmw")) else run_syntax_check(ws, pkg)
     if syn is not None:
         steps.append(syn)
         if syn["returncode"] != 0:
-            return steps, None
+            return steps
 
     if do_build:
         rc, out, dt = run_bx_alias(ws, "bxbuild %s" % shlex.quote(pkg))
         steps.append({"name": "build", "returncode": rc, "elapsed_s": dt, "output": summarize_build_output(out, rc)})
         if rc != 0:
-            return steps, None
+            return steps
 
     build_dir = os.path.join(ws, "build", pkg)
-    if quick:
-        built, targets = build_quick(ws, pkg, repo)
+    if in_tree:
+        env = worktree_env(ws) if worktree else None
+        built, targets = build_quick(ws, pkg, repo, all_targets=not quick, env=env)
         steps.append(built)
         if built["returncode"] != 0:
-            return steps, None
+            return steps
         bins = []
         for name in targets:
             path = find_newest(build_dir, name)
             if path is None:
                 steps.append({"name": name, "returncode": 1, "elapsed_s": 0.0, "output": ["built, but no binary found under %s" % build_dir]})
-                return steps, None
+                return steps
             bins.append(path)
     else:
         bins = discover_gtest_binaries(ws, pkg) if do_test else []
-    stale_after = newest_mtime(repo, rp.CPP_EXTS) if (bins and not do_build and not quick) else 0.0
+    stale_after = newest_mtime(repo, CPP_EXTS) if (bins and not do_build and not in_tree) else 0.0
 
     if do_test:
         for exe in bins:
@@ -360,75 +452,52 @@ def run_gate(
                 "elapsed_s": dt,
                 "output": lines[-2:] if proc.returncode == 0 else lines[-25:],
             })
-        for cmd in extra_test_cmds or []:
-            t0 = time.perf_counter()
-            res = rp.run_gate_command(repo, cmd)
-            steps.append({
-                "name": "cmd:" + cmd.split()[0],
-                "returncode": res["returncode"],
-                "elapsed_s": time.perf_counter() - t0,
-                "output": res["output"],
-            })
-
-    if quick:
-        return steps, None
-    prep = rp.collect(repo, base=base, py_target=py_target) if os.path.isdir(os.path.join(repo, ".git")) or os.path.isfile(os.path.join(repo, ".git")) else None
-    return steps, prep
+        steps.extend(run_shell_command(repo, cmd) for cmd in extra_test_cmds or [])
+    return steps
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Gate for zmq_ws packages: full before merge, --quick per commit.")
+    parser = argparse.ArgumentParser(description="Check a zmq_ws package: full before merge, --quick per commit.")
     parser.add_argument("pkg", help="Package name under <ws>/src (e.g. ml_detector, vision, mission)")
     parser.add_argument("--ws", default=None, help="Workspace root (auto-detected from build/setup.sh if omitted)")
-    parser.add_argument("--base", default=None, help="Base branch for review_prep (auto-detected if omitted)")
     parser.add_argument("--format", action="store_true", dest="do_format", help="Run bxclangformat <pkg> before syntax/build")
-    parser.add_argument("--quick", action="store_true", help="Per-commit check: build only the test targets, run the tests; no bxbuild or review_prep")
-    parser.add_argument("--no-build", action="store_true", help="Skip bxbuild (run tests and review_prep only)")
+    parser.add_argument("--quick", action="store_true", help="Per-commit check: build only the test targets, run the tests; no bxbuild")
+    parser.add_argument("--worktree", default=None, metavar="DIR", help="Task folder with src/<pkg> as a git worktree: build and test there, without touching the main build")
+    parser.add_argument("--no-build", action="store_true", help="Skip bxbuild (run the tests only)")
     parser.add_argument("--no-test", action="store_true", help="Skip test binaries")
-    parser.add_argument("--py-target", default="3.8", help="Target Python version for static checks (default 3.8)")
     parser.add_argument("--test-cmd", action="append", default=[], help="Extra fast test command to run in repo")
     args = parser.parse_args()
-    if args.quick and args.no_test:
-        parser.error("--quick runs the tests; it can't be combined with --no-test")
+    if args.no_test and (args.quick or args.worktree):
+        parser.error("--quick and --worktree run the tests; they can't be combined with --no-test")
+    if args.no_build and args.worktree:
+        parser.error("--worktree builds; it can't be combined with --no-build")
 
     ws = resolve_workspace(args.ws)
+    if args.worktree and os.path.realpath(args.worktree) == os.path.realpath(ws):
+        parser.error("--worktree is a task folder with src/<pkg>, not the workspace itself")
     try:
-        steps, prep = run_gate(
+        steps = run_gate(
             args.pkg,
             ws,
-            base=args.base,
             do_format=args.do_format,
             do_build=not args.no_build,
             do_test=not args.no_test,
             quick=args.quick,
-            py_target=rp.parse_py_target(args.py_target),
+            worktree=args.worktree,
             extra_test_cmds=args.test_cmd,
         )
     except (RuntimeError, ValueError) as exc:
         sys.stderr.write("ERROR: %s\n" % exc)
         return 2
 
-    failed = any(s["returncode"] != 0 for s in steps) or bool(prep and prep["static_errors"])
-    sys.stdout.write("WS: %s | PKG: %s\n" % (ws, args.pkg))
+    failed = any(s["returncode"] != 0 for s in steps)
+    sys.stdout.write("WS: %s | PKG: %s\n" % (args.worktree or ws, args.pkg))
     for s in steps:
         tag = "PASS" if s["returncode"] == 0 else "FAIL (rc=%d)" % s["returncode"]
         sys.stdout.write("%s [%s, %.1fs]\n" % (s["name"].upper(), tag, s["elapsed_s"]))
         for line in s["output"]:
             sys.stdout.write("  %s\n" % line)
-    if prep:
-        sys.stdout.write("REVIEW_TIER: %s\n" % prep["review_tier"])
-        if prep.get("review_effort"):
-            sys.stdout.write("REVIEW_EFFORT: %s\n" % prep["review_effort"])
-        if prep["tier_reasons"]:
-            sys.stdout.write("TIER_REASONS: %s\n" % "; ".join(prep["tier_reasons"]))
-        sys.stdout.write("EXISTING_TESTS_MODIFIED: %s\n" % ("true" if prep["existing_tests_modified"] else "false"))
-        if prep["what_can_break_modified"]:
-            sys.stdout.write("WHAT_CAN_BREAK_MODIFIED: %s\n" % ", ".join(prep["what_can_break_modified"]))
-        sys.stdout.write("STATIC_CHECKS: %s\n" % ("FAIL" if prep["static_errors"] else "PASS"))
-        for err in prep["static_errors"]:
-            sys.stdout.write("  ERROR: %s\n" % err)
-        for warn in prep["static_warnings"]:
-            sys.stdout.write("  WARN: %s\n" % warn)
+    sys.stdout.write("VEHICLE TOOLCHAIN [NOT CHECKED]: this PC's compiler is newer than the vehicles'\n")
     return 1 if failed else 0
 
 

@@ -10,10 +10,18 @@
 - **Use the `bx*` aliases.** After `source <ws>/build/setup.sh`: `bxbuild <pkg>`, `bxrun <pkg> <exe> [yaml]`,
   `bxclangformat <pkg>` (no raw `bxtool_*` paths or hand-rolled clang-format). Gate a package with
   `python3 <agent-md>/shared/scripts/bx_gate.py <pkg>`: `--quick` per commit (builds only the test targets, runs the
-  tests), plain once per branch (`bxbuild`, all tests, `review_prep`).
+  tests), plain once per branch (`bxbuild`, all tests), `--worktree <folder>` for a worktree.
+- **Who depends on whom.** Changing one side means building and testing the other:
+  - `bxschema` and `bxmw`: every package. The two must be on matching branches.
+  - `ml_detector` → `vision`, logger config: `ml.detections`, `ml.heat`. `vision` matches
+    `<detector_name>|<class>` exactly and skips unlisted pairs without a message.
+  - `vision` → `mission`: trackers and `vision.heat.grid`; `mission` calls the `vision.srv.*` services.
+  - `mission` → `ml_detector`: `ml.srv.set_detectors` with the job names in mission's `AuvConfigs.h`.
+  - `drivers` → `ml_detector`, `core`: `sonar.fls.data_highres`, `camera.front_cam.*`. `simulation` publishes the same
+    topics.
 - **Open work lives only in `src/md_files/actions/<PART>.md`** (one list per repo/part, no new plan files). Replace
   finished steps with one line under State (commit hash) or drop them; finished/superseded plans go to
-  `md_files/archive/`. `md_files` is a git repo: archive with `git mv`; the user runs any `rm`.
+  `md_files/archive/`. `md_files` is a git repo: archive with `git mv`; the user runs any `rm` there.
 - **`eval_ml` results are the user's to judge** (`ml_detector/scripts/eval_ml/`) until they say otherwise: give
   commands, don't score runs yourself. Test on the HTX pair
   `<ws>/data/2026-11-18/2026-11-18-11-55-14_utc+08_htx_dry_run_18_nov_01.bxlog` + `_02`, never
