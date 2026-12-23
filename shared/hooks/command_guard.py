@@ -369,6 +369,8 @@ def check_git(args):
     if sub == "stash" and sub_args and sub_args[0] in ("drop", "clear"):
         return "Never run `git stash %s`; give the exact command to the user." % (sub_args[0],)
     if sub == "commit":
+        if has_long_option(sub_args, "--amend", min_len=4):
+            return "Never amend a commit; add a new one. To undo one: `git revert --no-commit <commit>`, then commit."
         return check_commit_messages(sub_args)
     return None
 

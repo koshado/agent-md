@@ -127,7 +127,6 @@ class CommandGuardTests(unittest.TestCase):
     def test_commit_message_rules(self):
         self.assert_allowed('git commit -m "feat(hooks): add command guard"')
         self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
-        self.assert_allowed("git commit --amend --no-edit")
         self.assert_denied('git commit -m "feat(hooks):   "', "Conventional Commits")
         self.assert_denied('git commit -m "feat(hooks):  Add command guard"', "lowercase")
         self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
@@ -230,6 +229,17 @@ class CommandGuardTests(unittest.TestCase):
             "git worktree remove a", "git branch feat/x", "git push origin refs/heads/main",
         ):
             self.assert_allowed(cmd)
+
+    def test_amending_a_commit_is_denied(self):
+        for cmd in (
+            "git commit --amend", "git commit --amend --no-edit", "git -C /repo commit -q --amend -m 'fix(hooks): add x'",
+            "git commit --am --no-edit", "git revert --no-edit abc && git commit --amend -m 'fix(sit): keep x'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_denied(cmd, "Never amend")
+        self.assert_allowed("git commit -m 'docs(rules): forbid --amend'")
+        self.assert_allowed("git commit -a --allow-empty -m 'fix(hooks): add x'")
+        self.assert_allowed("git revert --no-commit abc")
 
     def test_substitution_keeps_the_outer_command_whole(self):
         for cmd in (
