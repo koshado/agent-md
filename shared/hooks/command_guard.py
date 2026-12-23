@@ -443,7 +443,8 @@ def check_segment(segment):
 
 def check_shell_string(text):
     """Check a string that a shell runs, and the heredoc body it is read from."""
-    return check_command(text) or check_command(unwrap_heredoc(text))
+    body = unwrap_heredoc(text)
+    return check_command(text) or (check_command(body) if body != text else None)
 
 
 def check_command(cmd):

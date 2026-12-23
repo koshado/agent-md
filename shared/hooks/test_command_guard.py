@@ -302,6 +302,7 @@ class CommandGuardTests(unittest.TestCase):
     def test_very_deep_nesting_is_denied(self):
         for cmd in ("(" * 3000, "eval " * 1000):
             self.assert_denied(cmd, "nested too deeply")
+        self.assert_allowed("eval " * 40 + "ls")
 
     def test_agy_camel_case_command_line(self):
         payload = {
