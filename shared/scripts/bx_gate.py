@@ -95,10 +95,10 @@ def bx_env(base_env=None):
     return env
 
 
-def run_bx_alias(ws, alias_cmd, env=None, src_dir=None):
-    """Run a sanctioned bx* alias inside bash after sourcing <ws>/build/setup.sh, from `src_dir` (default <ws>/src)."""
+def run_bx_alias(ws, alias_cmd, env=None):
+    """Run a sanctioned bx* alias inside bash after sourcing <ws>/build/setup.sh."""
     setup_sh = os.path.join(ws, "build", "setup.sh")
-    src_dir = src_dir or os.path.join(ws, "src")
+    src_dir = os.path.join(ws, "src")
     script = "shopt -s expand_aliases\nsource %s\ncd %s\n%s\n" % (
         shlex.quote(setup_sh),
         shlex.quote(src_dir),
@@ -255,6 +255,21 @@ def prepare_worktree(main_ws, root, pkg):
     return {"name": "configure", "returncode": proc.returncode, "elapsed_s": dt, "output": summarize_build_output(proc.stdout, proc.returncode)}
 
 
+def format_worktree(root, pkg):
+    """Format the task folder's own copy of `pkg`: the tool looks for src/ in its working folder first."""
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        [os.path.join(root, "build", "bxmw", "compile_check_syntax"), "--clangformat", pkg],
+        cwd=root,
+        env=bx_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, time.perf_counter() - t0
+
+
 def worktree_env(root):
     """bx_env with ccache set to share compiled files between task folders."""
     return dict(bx_env(), CCACHE_BASEDIR=root, CCACHE_NOHASHDIR="1")
@@ -362,7 +377,7 @@ def run_gate(
                 return steps
 
     if do_format:
-        rc, out, dt = run_bx_alias(main_ws, "bxclangformat %s" % shlex.quote(pkg), src_dir=os.path.join(ws, "src"))
+        rc, out, dt = format_worktree(ws, pkg) if worktree else run_bx_alias(ws, "bxclangformat %s" % shlex.quote(pkg))
         lines = [l for l in out.splitlines() if l.strip()]
         steps.append({"name": "format", "returncode": rc, "elapsed_s": dt, "output": lines[-3:] if rc == 0 else lines[-20:]})
         if rc != 0:

@@ -290,10 +290,20 @@ chmod +x "$4/unit_test_demo"
 
     def test_worktree_formats_its_own_copy(self):
         root, _ = self.make_worktree()
-        write_exec(os.path.join(self.ws, "build", "bxmw", "fake_fmt"), '#!/bin/sh\necho "formatted in $PWD"\n')
+        # Picks its root like the real tool: the working folder if it has src/, then BX_SOURCE_DIR, then the parent.
+        write_exec(
+            os.path.join(self.ws, "build", "bxmw", "compile_check_syntax"),
+            '#!/bin/sh\n'
+            'if [ -d src ]; then R=$PWD; elif [ -n "$BX_SOURCE_DIR" ]; then R=$BX_SOURCE_DIR; else R=$(dirname "$PWD"); fi\n'
+            '[ "$1" = "--clangformat" ] && echo formatted > "$R/src/$2/formatted.h"\necho PASS\n',
+        )
+        with open(os.path.join(self.ws, "build", "setup.sh"), "a", encoding="utf-8") as f:
+            f.write('alias bxclangformat="%s/build/bxmw/compile_check_syntax --clangformat"\n' % self.ws)
+        before = self.main_files()
         steps = bg.run_gate("demo_pkg", self.ws, worktree=root, do_format=True, proc_root=None)
         self.assertEqual([s["name"] for s in steps][:3], ["configure", "format", "syntax"])
-        self.assertEqual(steps[1]["output"], ["formatted in " + os.path.join(root, "src")])
+        self.assertTrue(os.path.isfile(os.path.join(root, "src", "demo_pkg", "formatted.h")))
+        self.assertEqual(self.main_files(), before)
 
     def test_worktree_quick_reuses_configuration_and_refreshes_config(self):
         root, log = self.make_worktree()
