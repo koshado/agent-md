@@ -231,6 +231,37 @@ class CommandGuardTests(unittest.TestCase):
         ):
             self.assert_allowed(cmd)
 
+    def test_substitution_keeps_the_outer_command_whole(self):
+        for cmd in (
+            "git push -u origin $(git branch --show-current)", 'git push origin "$(git branch --show-current)"',
+            "git push origin `git branch --show-current`", "git push origin $BRANCH",
+        ):
+            self.assert_denied(cmd, "literal name")
+        self.assert_denied("git reset $(git rev-parse X) --hard", "`git reset --hard`")
+        self.assert_denied('x="$(rm -rf y)"', "recursive `rm`")
+        self.assert_denied('git commit -m "$(rm -rf y)"', "recursive `rm`")
+        self.assert_allowed('git -C "$(git rev-parse --show-toplevel)" status')
+        self.assert_allowed("echo $(git log -1) `date`")
+
+    def test_only_the_wrapped_command_is_checked(self):
+        for cmd in (
+            "rg -l foo | xargs grep -n sudo", "time grep -rn sudo shared/", "command -v sudo",
+            "find . -name '*.pyc' -exec rm {} \\; -print", "xargs -I {} grep rm {}",
+        ):
+            self.assert_allowed(cmd)
+        self.assert_denied("timeout 60 mkfs.ext4 /dev/sdb1", "mkfs")
+        self.assert_denied("ls | xargs -I {} rm -rf {}", "recursive `rm`")
+        self.assert_denied("find . -exec grep -q a {} \\; -exec rm -rf {} +", "recursive `rm`")
+
+    def test_quoted_heredoc_delimiter_with_punctuation(self):
+        self.assert_denied("cat > f <<'END-X'\na\nEND-X\nrm -rf build", "recursive `rm`")
+        self.assert_allowed("cat > f <<'END-X'\nrm -rf build\nEND-X")
+
+    def test_restore_of_the_index_takes_other_options(self):
+        self.assert_allowed("git restore --staged --source=HEAD~1 f")
+        self.assert_allowed("git restore -S -s HEAD~1 f")
+        self.assert_denied("git restore -SW f")
+
     def test_agy_camel_case_command_line(self):
         payload = {
             "hookEventName": "PreToolUse",

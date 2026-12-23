@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import json
 import re
 import shlex
@@ -11,14 +12,15 @@ CONVENTIONAL_RE = re.compile(
 AI_ATTRIBUTION_RE = re.compile(r"\b(?:co-authored-by:|generated\s+with\b)", re.IGNORECASE)
 VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
-WRAPPER_CMDS = frozenset({
-    "env", "exec", "command", "nohup", "time", "nice", "ionice", "timeout", "setsid", "stdbuf", "xargs",
-})
+# Wrapper command -> its short options that take a separate value.
+WRAPPER_VALUE_FLAGS = {
+    "env": "uC", "exec": "a", "command": "", "nohup": "", "time": "fo", "nice": "n", "ionice": "cnp", "timeout": "sk",
+    "setsid": "", "stdbuf": "ioe", "xargs": "InPLdasE",
+}
 SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-HEREDOC_RE = re.compile(r"<<-?\s*\\?['\"]?(\w+)['\"]?")
+HEREDOC_RE = re.compile(r"<<-?\s*\\?(['\"]?)([^\s'\"<>|&;()`]+)\1")
 SHELLS = frozenset({"bash", "sh", "zsh"})
-GUARDED_CMDS = SHELLS | {"git", "rm", "sudo", "dd", "eval"}
 SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
@@ -52,87 +54,96 @@ def heredoc_end(cmd, start, delimiter):
 
 
 def split_segments(cmd):
-    """Split a shell command on unquoted ;, &&, ||, |, newlines, parentheses and backquotes.
-    A heredoc body is left out unless a shell on its line reads it."""
+    """Split a shell command on unquoted ;, &&, ||, |, newlines and parentheses. The inside of `$( )` and backquotes
+    becomes segments of its own. A heredoc body is left out unless a shell on its line reads it."""
     segments = []
-    buf = []
     delimiters = []
     line_start = 0
-    quote = None
-    escaped = False
-    i = 0
     n = len(cmd)
-    while i < n:
-        ch = cmd[i]
-        if escaped:
-            buf.append(ch)
-            escaped = False
-            i += 1
-            continue
-        if ch == "\\" and quote != "'":
-            buf.append(ch)
-            escaped = True
-            i += 1
-            continue
-        if quote:
-            if ch == quote:
-                quote = None
-            buf.append(ch)
-            i += 1
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            buf.append(ch)
-            i += 1
-            continue
-        if cmd.startswith("<<<", i):
-            buf.append("<<<")
-            i += 3
-            continue
-        heredoc = HEREDOC_RE.match(cmd, i)
-        if heredoc:
-            delimiters.append(heredoc.group(1))
-            buf.append(heredoc.group(0))
-            i = heredoc.end()
-            continue
-        if ch in ";\n()`":
+
+    def scan(i, closer):
+        """Collect segments from `i` up to the unquoted `closer`; return the position after it."""
+        nonlocal line_start
+        buf = []
+        quote = None
+
+        def flush():
             segments.append("".join(buf))
-            buf = []
-            i += 1
-            if ch == "\n":
-                to_shell = delimiters and any(runs_shell(s) for s in segments[line_start:] if s.strip())
-                for delimiter in delimiters:
-                    end = heredoc_end(cmd, i, delimiter)
-                    if end is None:
-                        break
-                    if to_shell:
-                        segments.extend(split_segments(cmd[i : end[0]]))
-                    i = end[1]
-                delimiters = []
-                line_start = len(segments)
-            continue
-        if ch in ("&", "|"):
-            if i + 1 < n and cmd[i + 1] == ch:
-                segments.append("".join(buf))
-                buf = []
+            buf.clear()
+
+        while i < n:
+            ch = cmd[i]
+            if ch == "\\" and quote != "'":
+                buf.append(cmd[i : i + 2])
                 i += 2
                 continue
-            if ch == "|":
-                segments.append("".join(buf))
-                buf = []
-                i += 2 if (i + 1 < n and cmd[i + 1] == "&") else 1
+            if cmd.startswith("$(", i) and quote != "'":
+                end = scan(i + 2, ")")
+                buf.append(cmd[i:end] if quote else "$()")
+                i = end
                 continue
-            prev = cmd[i - 1] if i > 0 else ""
-            nxt = cmd[i + 1] if i + 1 < n else ""
-            if prev not in (">", "<") and nxt != ">":
-                segments.append("".join(buf))
-                buf = []
+            if quote:
+                if ch == quote:
+                    quote = None
+                buf.append(ch)
                 i += 1
                 continue
-        buf.append(ch)
-        i += 1
-    if buf:
-        segments.append("".join(buf))
+            if ch in ("'", '"'):
+                quote = ch
+                buf.append(ch)
+                i += 1
+                continue
+            if ch == closer:
+                flush()
+                return i + 1
+            if ch == "`":
+                i = scan(i + 1, "`")
+                buf.append("$()")
+                continue
+            if ch == "(":
+                flush()
+                i = scan(i + 1, ")")
+                continue
+            if cmd.startswith("<<<", i):
+                buf.append("<<<")
+                i += 3
+                continue
+            heredoc = HEREDOC_RE.match(cmd, i)
+            if heredoc:
+                delimiters.append(heredoc.group(2))
+                buf.append(heredoc.group(0))
+                i = heredoc.end()
+                continue
+            if ch in ";\n)":
+                flush()
+                i += 1
+                if ch == "\n":
+                    to_shell = delimiters and any(runs_shell(s) for s in segments[line_start:] if s.strip())
+                    for delimiter in delimiters:
+                        end = heredoc_end(cmd, i, delimiter)
+                        if end is None:
+                            break
+                        if to_shell:
+                            segments.extend(split_segments(cmd[i : end[0]]))
+                        i = end[1]
+                    delimiters.clear()
+                    line_start = len(segments)
+                continue
+            if ch in ("&", "|"):
+                if cmd.startswith(ch * 2, i) or cmd.startswith("|&", i):
+                    flush()
+                    i += 2
+                    continue
+                if ch == "|" or (cmd[i - 1 : i] not in (">", "<") and cmd[i + 1 : i + 2] != ">"):
+                    flush()
+                    i += 1
+                    continue
+            buf.append(ch)
+            i += 1
+        flush()
+        return n
+
+    scan(0, None)
     return [s.strip() for s in segments if s.strip()]
 
 
@@ -144,11 +155,17 @@ def strip_wrappers(tokens):
         if ENV_ASSIGN_RE.match(tok) or tok in SHELL_KEYWORDS:
             idx += 1
             continue
-        if tok.rsplit("/", 1)[-1] in WRAPPER_CMDS:
-            later = range(idx + 1, len(tokens))
-            idx = next((j for j in later if tokens[j].rsplit("/", 1)[-1] in GUARDED_CMDS), idx + 1)
-            continue
-        break
+        wrapper = tok.rsplit("/", 1)[-1]
+        if wrapper not in WRAPPER_VALUE_FLAGS:
+            break
+        idx += 1
+        while idx < len(tokens) and tokens[idx].startswith("-"):
+            opt = tokens[idx]
+            if wrapper == "command" and opt in ("-v", "-V"):
+                return []
+            idx += 2 if len(opt) == 2 and opt[1] in WRAPPER_VALUE_FLAGS[wrapper] else 1
+        if wrapper == "timeout":
+            idx += 1
     return tokens[idx:]
 
 
@@ -191,7 +208,7 @@ def has_long_option(args, *options, min_len=5):
 
 def unwrap_heredoc(msg):
     """Return the body of a `$(cat <<EOF ... EOF)` message, the message itself, or None if unreadable."""
-    if not msg.lstrip().startswith("$(") and msg != "$":
+    if not msg.lstrip().startswith("$("):
         return msg
     lines = msg.splitlines()
     m = HEREDOC_RE.search(lines[0])
@@ -199,7 +216,7 @@ def unwrap_heredoc(msg):
         return None
     body = []
     for line in lines[1:]:
-        if line.strip() == m.group(1):
+        if line.strip() == m.group(2):
             return "\n".join(body)
         body.append(line)
     return None
@@ -268,6 +285,8 @@ def check_push(git_opts, sub_args):
     rest = [a for a in sub_args if a not in PUSH_SAFE_FLAGS]
     if any(a.startswith("-") for a in rest):
         return "Push allows only -q/-v/-u; give any other push command to the user."
+    if any("$" in a or "`" in a for a in rest):
+        return "Push the branch by its literal name, without `$` or backquotes: `git push origin <branch>`."
     if len(rest) != 2:
         return "Push names the remote and one branch: `git push origin <branch>`."
     ref = rest[1][len("refs/heads/") :] if rest[1].startswith("refs/heads/") else rest[1]
@@ -276,9 +295,6 @@ def check_push(git_opts, sub_args):
     if ref == "HEAD" or FEATURE_BRANCH_RE.match(ref):
         return "Never push a feature branch (or HEAD); push the base after merge-back."
     return None
-
-
-RESTORE_INDEX_FLAGS = frozenset({"--staged", "-S", "-q", "--quiet", "--"})
 
 
 def check_git(args):
@@ -291,8 +307,8 @@ def check_git(args):
         return check_push(args[: len(args) - len(sub_args) - 1], sub_args)
     if sub == "config" and any(PUSH_CONFIG_KEY_RE.match(a) for a in sub_args):
         return "Never set remote.*.push or remote.*.mirror; give the exact command to the user."
-    if sub == "restore" and {"--staged", "-S"} & set(sub_args) and all(
-        a in RESTORE_INDEX_FLAGS for a in sub_args if a.startswith("-")
+    if sub == "restore" and (has_short_flag(sub_args, ("S",)) or has_long_option(sub_args, "--staged")) and not (
+        has_short_flag(sub_args, ("W",)) or has_long_option(sub_args, "--worktree", min_len=3)
     ):
         return None
     if sub in ("rebase", "clean", "restore", "filter-branch", "update-ref"):
@@ -380,8 +396,12 @@ def check_segment(segment):
     if cmd == "eval":
         return check_command(" ".join(args))
     if cmd == "find":
-        starts = [i + 1 for i, a in enumerate(args) if a in ("-exec", "-execdir")]
-        return next(filter(None, (check_command(" ".join(map(shlex.quote, args[i:]))) for i in starts)), None)
+        for i, a in enumerate(args):
+            if a in ("-exec", "-execdir"):
+                inner = itertools.takewhile(lambda t: t not in (";", "+"), args[i + 1 :])
+                reason = check_command(" ".join(map(shlex.quote, inner)))
+                if reason:
+                    return reason
     if cmd in SHELLS:
         inner = extract_shell_c_command(args)
         if inner is not None:
