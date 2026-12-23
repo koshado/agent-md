@@ -12,9 +12,8 @@ symlink at the path it expects.
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
 | `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.6 / §4) |
 | `shared/scripts/bx_gate.py` | `zmq_ws` gate: `--quick` per commit (test targets and tests), full once per branch (`bxbuild`, tests, `review_prep`) |
-| `claude/skills/orchestrator` | `~/.claude/skills/orchestrator` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
-| `agy/personal-workflow/` (AGY plugin: orchestrator skill, agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
+| `agy/personal-workflow/` (AGY plugin: agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/rules/` | `~/.gemini/config/rules` |
 | `workspaces/zmq_ws/AGENTS.md` | `<zmq_ws>/src/AGENTS.md` |
 | `workspaces/ros_ws/AGENTS.md` | `<ros_ws>/src/AGENTS.md` |
@@ -37,4 +36,4 @@ wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with 
 through `find -exec`, `xargs` or `eval`; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>`
 for base and dev branches but can't see a force-push mapping already stored in a repo's git config.
 
-`archive/` holds retired skills kept for reference (such as the previous multi-session `orchestrator` + `lead` protocol). The active `orchestrator` skill in each harness is a slim opt-in checklist for cross-repo or parallel work; single-repo work runs directly via `feature`. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
+`archive/` holds retired skills kept for reference (the multi-session `orchestrator` + `lead` protocol and the later `orchestrator` checklist). `feature` covers single-repo, parallel and cross-repo work. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
