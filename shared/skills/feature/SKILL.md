@@ -59,8 +59,9 @@ tests that cover it, commit, merge back as in section 5, and report in two or th
 - Resolve a conflict when both sides' intent is clear; otherwise `git merge --abort` and ask.
 - Leave the branch unmerged when it needs the user: a decision, a check only they can judge, an existing test that would
   have to change, or a second review that still finds a serious bug.
-- When the user asks for a push: fetch, merge the remote base if it moved and check again, then
-  `git -C <repo> push origin <base>`.
+- Push once the checks pass, the review is done and nothing waits on the user: fetch, merge the remote base if it moved
+  and check again, then `git -C <repo> push origin <base>`. Don't push work the user said to keep local.
+- Delete what the task left behind: the `<ws>/worktrees/<topic>` folder, trial runs and scratch copies.
 
 ## Across repos
 1. Before editing, write the interface change, the repos in order (provider first) and the merge order in `actions/`.

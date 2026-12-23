@@ -17,8 +17,15 @@ symlink at the path it expects.
 Read by path, not linked: `guides/CODING_RULES.md` (coding rules from past mistakes) and `shared/scripts/bx_gate.py`
 (build and test a `zmq_ws` package).
 
-`claude/settings.json` makes pushes, `ssh`, `scp`, `sftp` and `rsync` ask first, denies `sudo`, and tells auto mode that
-vehicles are sensitive. The rules match command text, so a script or `bash -c '…'` that pushes or connects isn't caught.
+`claude/settings.json`:
+
+- Pushes that force, delete or mirror ask first, and so do `ssh`, `scp`, `sftp` and `rsync`; `sudo` is denied. The rules
+  match command text, so a script or `bash -c '…'` isn't caught.
+- Tells auto mode that vehicles are sensitive.
+- Agents started without a model run on Sonnet. `diff-reviewer` names Opus itself.
+- Loads the mod `claude/mods/usage-guard` (change the path where this repo isn't at `/mnt/hdd/agent-md`). At 95% of the
+  5-hour or 99% of the weekly limit, each running session stops its agents, writes a handover and ends the turn. Your next
+  message lets it carry on. Idle sessions are not woken, because that would re-send their whole context.
 
 Hook setup in `~/.claude/settings.json`, under both `UserPromptSubmit` and `Stop`:
 `[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'`
@@ -39,7 +46,7 @@ the Claude Code side is confirmed; then the same changes go in there.
 
 ## Upkeep
 
-- Tests: `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`,
+- Tests: `claude plugin test claude/mods/usage-guard`, and `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`,
   `agy/personal-workflow/hooks` and `agy/personal-workflow/scripts`.
 - After a new model, run `/doctor prompt-audit`. Add a rule only for a mistake that happened, and remove one that no
   longer changes what Claude does.

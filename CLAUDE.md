@@ -18,11 +18,13 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - I judge hardware behaviour, training results and anything visual.
 
 ## Git and data
-- Code changes follow the `feature` skill. Commit and merge back locally yourself. Push only when I ask, and only base
-  branches, never a feature branch.
+- Code changes follow the `feature` skill. You commit, merge back and push yourself. Push a base branch once its checks
+  pass and its review is done, unless I said not to push that work yet. Never push a feature branch.
 - Never discard or rewrite work: no force push, amend, rebase, `reset --hard`, `clean`, `stash drop` or forced branch
   delete. Changes you didn't make belong to me or another session: leave them alone.
 - Datasets, checkpoints and results aren't in git. Write to a new folder; never overwrite or delete existing ones.
+- Delete the simulation, smoke-run, trial and worktree folders you made as soon as nothing uses them, at the latest
+  before you end the task. Look inside first, and leave anything you didn't make.
 - Commit messages: `type(scope): subject`, imperative, about 50 characters, naming the specific change in plain words.
   No AI attribution.
 
@@ -32,11 +34,14 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - Open work lives in `<ws>/src/md_files/actions/<PART>.md`. Update the task's item when a decision is made, a commit
   lands or a long job starts, so a session that stops suddenly loses nothing. Plain sentences first, without IDs,
   hashes or paths; terse detail below. When a fact turns stale, fix every copy in the notes.
-- Handover: when `handover_guard.py` triggers or I signal a break, write `<ws>/src/md_files/handover/<session>.md` with
+- Handover: when `handover_guard.py` or the usage guard (5-hour limit at 95%, weekly at 99%) tells you to, or I signal a
+  break, write `<ws>/src/md_files/handover/<session>.md` with
   only what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup, move
   its items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.
 - Outputs go in the workspace (`<ws>/data/` or the repo), throwaways in the scratchpad. No artifact pages unless I ask.
-- Search and web-lookup subagents: `model: "sonnet"`, `effort: "medium"`.
+- Models for agents: an agent you start without a model runs on Sonnet. That fits searches, reading, web lookups, docs
+  and bounded scripts (`effort: "medium"`). Pass `model: "opus"` for C++, unclear logic or an unknown cause, at
+  `effort: "low"` first. `diff-reviewer` always runs on Opus.
 
 ## Code
 - Read the sections of `guides/CODING_RULES.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md`) that a change
