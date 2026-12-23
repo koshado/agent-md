@@ -389,21 +389,18 @@ class HandoverGuardTests(unittest.TestCase):
             state_dir=state,
         )
         self.assertEqual(first["terminationBehavior"], "terminate")
-        # Re-send after chunk rollover under the same conversationId passes
         resend = hg.evaluate(
             {"hookEventName": "PreInvocation", "conversationId": "conv-1", "transcriptPath": chunk_b, "invocationNum": 0},
             now=now + 30,
             state_dir=state,
         )
         self.assertEqual(resend, {})
-        # Different conversationId on the same path still blocks
         other = hg.evaluate(
             {"hookEventName": "PreInvocation", "conversationId": "conv-2", "transcriptPath": chunk_a, "invocationNum": 0},
             now=now,
             state_dir=state,
         )
         self.assertEqual(other["terminationBehavior"], "terminate")
-        # Empty or non-string conversationId falls back to transcriptPath (no cross-path collision)
         for bad_id in ("", 123):
             p_fb_a = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
             p_fb_b = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
@@ -413,14 +410,12 @@ class HandoverGuardTests(unittest.TestCase):
                 state_dir=state,
             )
             self.assertEqual(fb_first["terminationBehavior"], "terminate")
-            # Re-send on same path with conversationId omitted shares the path-keyed marker
             fb_resend = hg.evaluate(
                 {"hookEventName": "PreInvocation", "transcriptPath": p_fb_a, "invocationNum": 0},
                 now=now + 30,
                 state_dir=state,
             )
             self.assertEqual(fb_resend, {})
-            # Second distinct path with the same bad conversationId still blocks
             fb_other = hg.evaluate(
                 {"hookEventName": "PreInvocation", "conversationId": bad_id, "transcriptPath": p_fb_b, "invocationNum": 0},
                 now=now,
@@ -438,23 +433,19 @@ class HandoverGuardTests(unittest.TestCase):
         p_user = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
         p_agent = self.make_log([reply, {"type": "USER_INPUT", "source": "AGENT"}])
 
-        # Non-zero invocationNum stays silent even when last record is USER_INPUT
         self.assertEqual(
             hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user, "invocationNum": 1}, now=now, state_dir=state),
             {},
         )
-        # Non-user USER_INPUT source (e.g. swarm/subagent wakeup) stays silent
         self.assertEqual(
             hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_agent, "invocationNum": 0}, now=now, state_dir=state),
             {},
         )
-        # Trailing record without type does not fall back to an earlier USER_INPUT
         p_untyped_tail = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}, {"note": "no-type"}])
         self.assertEqual(
             hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_untyped_tail, "invocationNum": 0}, now=now, state_dir=state),
             {},
         )
-        # Malformed invocationNum falls back to transcript gating instead of crashing
         for bad_inv in ("bad", True):
             p_bad_inv = self.make_log([reply, {"type": "USER_INPUT", "source": "USER_EXPLICIT"}])
             out_bad = hg.evaluate(
@@ -463,7 +454,6 @@ class HandoverGuardTests(unittest.TestCase):
                 state_dir=state,
             )
             self.assertEqual(out_bad["terminationBehavior"], "terminate")
-        # invocationNum 0 with USER_EXPLICIT fires
         out = hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": p_user, "invocationNum": 0}, now=now, state_dir=state)
         self.assertEqual(out["terminationBehavior"], "terminate")
 
