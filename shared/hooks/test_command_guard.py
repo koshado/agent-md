@@ -250,6 +250,7 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed(commit("", 'fix(hooks): block "git commit --amend --no-edit"'))
         self.assert_allowed(commit("", "fix(ui): say \"can't parse\" on error"))
         self.assert_allowed(commit("", 'fix(ui): match \\"a\\" and \\\\n'))
+        self.assert_denied(commit("", "fix(ui): say \\\"can't parse\\\" on every single odd error"), "limit 50")
         self.assert_denied("bash -c \"$(cat <<'EOF'\necho \"it's\"; rm -rf \"a b\"\nEOF\n)\"", "recursive `rm`")
 
     def test_amend_in_an_unreadable_command_is_denied(self):
