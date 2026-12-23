@@ -10,9 +10,12 @@ description: >
 
 One session does the whole change. Stop only for what needs the user.
 
-**Tiny fix:** about 100 changed lines of code or fewer (tests and docs don't count), and no interface, schema, default,
-threading, vehicle motion or existing test touched. Do the `git status` check and branch as in section 1, fix, run the
-tests that cover it, commit, merge back as in section 5, and report in two or three lines. Skip the other sections.
+**Tiny fix:** about 100 changed lines of code or fewer (tests and docs don't count), no interface, schema, default,
+threading, vehicle motion or existing test touched, and no code that runs on a vehicle (install scripts included; if
+unsure, it does). Do the `git status` check and branch as in section 1, fix, run the tests that cover it, commit, merge
+back as in section 5, and report in two or three lines. Skip the other sections.
+
+**Docs, comments and guides** on their own never get `diff-reviewer`, wherever they are. Check them yourself.
 
 ## 1. Start
 - Write down what counts as done, each point observable. For a bug, reproduce it first, with a test that fails before
