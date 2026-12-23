@@ -21,6 +21,8 @@ SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do"
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC_RE = re.compile(r"<<-?\s*\\?(['\"]?)([^\s'\"<>|&;()`]+)\1")
 SHELLS = frozenset({"bash", "sh", "zsh"})
+CONTAINER_CMDS = frozenset({"docker", "podman", "kubectl"})
+REDIRECT_RE = re.compile(r"^(?:\d*|&)(?:>>?|<)(.*)$")
 SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
@@ -33,12 +35,15 @@ FALLBACK_CHECKS = (
 
 
 def runs_shell(segment):
-    """True if the segment's command is bash, sh or zsh."""
+    """True if the segment's command is bash, sh, zsh or ssh, or starts a shell in a container."""
     try:
         tokens = strip_wrappers(shlex.split(segment))
     except ValueError:
         return True
-    return bool(tokens) and tokens[0].rsplit("/", 1)[-1] in SHELLS
+    names = [t.rsplit("/", 1)[-1] for t in tokens]
+    if names and names[0] in CONTAINER_CMDS:
+        return any(name in SHELLS for name in names)
+    return bool(names) and (names[0] in SHELLS or names[0] == "ssh")
 
 
 def heredoc_end(cmd, start, delimiter):
@@ -55,24 +60,32 @@ def heredoc_end(cmd, start, delimiter):
 
 def split_segments(cmd):
     """Split a shell command on unquoted ;, &&, ||, |, newlines and parentheses. The inside of `$( )` and backquotes
-    becomes segments of its own. A heredoc body is left out unless a shell on its line reads it."""
+    becomes segments of its own. A heredoc body is left out unless a shell in its pipeline reads it."""
     segments = []
-    delimiters = []
-    line_start = 0
+    heredocs = []
     n = len(cmd)
 
     def scan(i, closer):
         """Collect segments from `i` up to the unquoted `closer`; return the position after it."""
-        nonlocal line_start
         buf = []
         quote = None
+        pipeline = [len(segments), None]
 
         def flush():
             segments.append("".join(buf))
             buf.clear()
 
+        def end_pipeline():
+            nonlocal pipeline
+            flush()
+            pipeline[1] = len(segments)
+            pipeline = [len(segments), None]
+
         while i < n:
             ch = cmd[i]
+            if cmd.startswith("\\\n", i) and quote != "'":
+                i += 2
+                continue
             if ch == "\\" and quote != "'":
                 buf.append(cmd[i : i + 2])
                 i += 2
@@ -94,7 +107,7 @@ def split_segments(cmd):
                 i += 1
                 continue
             if ch == closer:
-                flush()
+                end_pipeline()
                 return i + 1
             if ch == "`":
                 i = scan(i + 1, "`")
@@ -110,37 +123,41 @@ def split_segments(cmd):
                 continue
             heredoc = HEREDOC_RE.match(cmd, i)
             if heredoc:
-                delimiters.append(heredoc.group(2))
+                heredocs.append((heredoc.group(2), pipeline))
                 buf.append(heredoc.group(0))
                 i = heredoc.end()
                 continue
             if ch in ";\n)":
-                flush()
+                end_pipeline()
                 i += 1
                 if ch == "\n":
-                    to_shell = delimiters and any(runs_shell(s) for s in segments[line_start:] if s.strip())
-                    for delimiter in delimiters:
+                    pending = [(delimiter, segments[start:end]) for delimiter, (start, end) in heredocs]
+                    heredocs.clear()
+                    for delimiter, readers in pending:
                         end = heredoc_end(cmd, i, delimiter)
                         if end is None:
                             break
-                        if to_shell:
+                        if any(runs_shell(s) for s in readers):
                             segments.extend(split_segments(cmd[i : end[0]]))
                         i = end[1]
-                    delimiters.clear()
-                    line_start = len(segments)
+                    pipeline = [len(segments), None]
                 continue
             if ch in ("&", "|"):
-                if cmd.startswith(ch * 2, i) or cmd.startswith("|&", i):
-                    flush()
+                if cmd.startswith(ch * 2, i):
+                    end_pipeline()
                     i += 2
                     continue
-                if ch == "|" or (cmd[i - 1 : i] not in (">", "<") and cmd[i + 1 : i + 2] != ">"):
+                if ch == "|":
                     flush()
+                    i += 2 if cmd.startswith("|&", i) else 1
+                    continue
+                if cmd[i - 1 : i] not in (">", "<") and cmd[i + 1 : i + 2] != ">":
+                    end_pipeline()
                     i += 1
                     continue
             buf.append(ch)
             i += 1
-        flush()
+        end_pipeline()
         return n
 
     scan(0, None)
@@ -163,7 +180,8 @@ def strip_wrappers(tokens):
             opt = tokens[idx]
             if wrapper == "command" and opt in ("-v", "-V"):
                 return []
-            idx += 2 if len(opt) == 2 and opt[1] in WRAPPER_VALUE_FLAGS[wrapper] else 1
+            value_at = next((k for k, c in enumerate(opt) if k and c in WRAPPER_VALUE_FLAGS[wrapper]), None)
+            idx += 2 if not opt.startswith("--") and value_at == len(opt) - 1 else 1
         if wrapper == "timeout":
             idx += 1
     return tokens[idx:]
@@ -277,12 +295,26 @@ FEATURE_BRANCH_RE = re.compile(r"^(?:feat|fix|docs|chore|refactor|test|perf|buil
 PUSH_CONFIG_KEY_RE = re.compile(r"^remote\..+\.(?:push|mirror)$", re.IGNORECASE)
 
 
+def drop_redirections(args):
+    """Return the args without shell redirections and their targets."""
+    kept = []
+    i = 0
+    while i < len(args):
+        m = REDIRECT_RE.match(args[i])
+        if not m:
+            kept.append(args[i])
+        elif not m.group(1):
+            i += 1
+        i += 1
+    return kept
+
+
 def check_push(git_opts, sub_args):
     """Allow `git push <remote> <branch>` for a base or dev branch: no feature branch, refspec, config override or
     option other than -q/-v/-u."""
     if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in git_opts):
         return "Push without `git -c` / `--config-env`: config can turn it into a force push."
-    rest = [a for a in sub_args if a not in PUSH_SAFE_FLAGS]
+    rest = [a for a in drop_redirections(sub_args) if a not in PUSH_SAFE_FLAGS]
     if any(a.startswith("-") for a in rest):
         return "Push allows only -q/-v/-u; give any other push command to the user."
     if any("$" in a or "`" in a for a in rest):
@@ -394,7 +426,7 @@ def check_segment(segment):
     if cmd == "git":
         return check_git(args)
     if cmd == "eval":
-        return check_command(" ".join(args))
+        return check_shell_string(" ".join(args))
     if cmd == "find":
         for i, a in enumerate(args):
             if a in ("-exec", "-execdir"):
@@ -405,8 +437,13 @@ def check_segment(segment):
     if cmd in SHELLS:
         inner = extract_shell_c_command(args)
         if inner is not None:
-            return check_command(inner)
+            return check_shell_string(inner)
     return None
+
+
+def check_shell_string(text):
+    """Check a string that a shell runs, or the heredoc body it is read from."""
+    return check_command(unwrap_heredoc(text) or text)
 
 
 def check_command(cmd):
@@ -436,7 +473,10 @@ def evaluate(payload):
             return {}
         tool_input = payload.get("tool_input")
         cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
-    reason = check_command(cmd)
+    try:
+        reason = check_command(cmd)
+    except RecursionError:
+        reason = "Can't parse this command: it is nested too deeply."
     if not reason:
         # AGY PreToolUse requires an explicit decision (empty {} denies); Claude Code treats {} as pass-through.
         return {"decision": "allow"} if is_agy else {}

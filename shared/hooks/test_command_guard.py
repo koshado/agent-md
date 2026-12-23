@@ -262,6 +262,45 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("git restore -S -s HEAD~1 f")
         self.assert_denied("git restore -SW f")
 
+    def test_heredoc_read_by_a_remote_or_container_shell_is_checked(self):
+        for cmd in (
+            "ssh host <<'EOF'\nsudo ls\nEOF", "ssh host 'bash -s' <<'EOF'\nrm -rf x\nEOF",
+            "docker exec -i c bash <<'EOF'\nrm -rf x\nEOF", "cat <<'EOF' | ssh host\nrm -rf x\nEOF",
+            "bash -c \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"", "eval \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_denied(cmd)
+        self.assert_allowed("docker exec -i c tee a.md <<'EOF'\nrm -rf x\nEOF")
+
+    def test_shell_outside_the_heredoc_pipeline_does_not_read_it(self):
+        for cmd in (
+            "bash a.sh && git commit -m \"$(cat <<'EOF'\nfix(a): b\n\ngit push with a refspec is denied\nEOF\n)\"",
+            "bash a.sh; cat > a.md <<'EOF'\nrm -rf x\nEOF", "cat > a.md <<'EOF' && bash a.sh\nrm -rf x\nEOF",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(cmd)
+        self.assert_denied("cat > a.md <<'A' && bash <<'B'\ntext\nA\nrm -rf x\nB", "recursive `rm`")
+
+    def test_continued_lines_are_one_command(self):
+        self.assert_denied("cd build && \\\n  rm -rf x", "recursive `rm`")
+        self.assert_denied("git add a && \\\n  git push --force origin main", "--force")
+        self.assert_allowed("git push \\\n  origin main")
+
+    def test_push_ignores_redirections(self):
+        for tail in ("2>&1 | tail -3", "> /dev/null", ">/dev/null 2>&1", "2> $LOG", "&> a.log"):
+            self.assert_allowed("git push origin main " + tail)
+        self.assert_denied("git push origin feat/x 2>&1", "feature branch")
+        self.assert_denied("git push origin 2>&1", "one branch")
+
+    def test_combined_wrapper_options(self):
+        self.assert_denied("find . -name b -print0 | xargs -0I {} rm -rf {}", "recursive `rm`")
+        self.assert_denied("xargs -0n 1 rm -rf", "recursive `rm`")
+        self.assert_denied("xargs -n1 rm -rf", "recursive `rm`")
+
+    def test_very_deep_nesting_is_denied(self):
+        for cmd in ("(" * 3000, "eval " * 1000):
+            self.assert_denied(cmd, "nested too deeply")
+
     def test_agy_camel_case_command_line(self):
         payload = {
             "hookEventName": "PreToolUse",
