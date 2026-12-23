@@ -19,8 +19,9 @@ Read by path, not linked: `guides/CODING_RULES.md` (coding rules from past mista
 
 `claude/settings.json`:
 
-- Pushes that force, delete or mirror ask first, and so do `ssh`, `scp`, `sftp` and `rsync`; `sudo` is denied. The rules
-  match command text, so a script or `bash -c '…'` isn't caught.
+- The usual forms of a force, delete, prune or mirror push ask first, and so do `ssh`, `scp`, `sftp` and `rsync`; `sudo` is
+  denied. The rules match command text, so they miss `git push origin :<branch>`, a script and `bash -c '…'`. Auto mode's
+  own check and branch protection on GitHub are the guard there.
 - Tells auto mode that vehicles are sensitive.
 - Agents started without a model run on Sonnet. `diff-reviewer` names Opus itself.
 - Loads the mod `claude/mods/usage-guard` (change the path where this repo isn't at `/mnt/hdd/agent-md`). At 95% of the
