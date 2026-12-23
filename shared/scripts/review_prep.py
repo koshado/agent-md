@@ -35,19 +35,23 @@ HIGH_RISK_NAMES = frozenset({
     "pyproject.toml",
 })
 HIGH_RISK_CODE_RE = re.compile(
-    r"\b(?:std::mutex|std::unique_lock|std::lock_guard|std::atomic|std::thread|pthread_|"
-    r"threading\.Lock|multiprocessing|subprocess\.|shlex\.|PreToolUse|permissionDecision|"
+    r"\b(?:std::(?:\w+_)?mutex|std::unique_lock|std::shared_lock|std::scoped_lock|std::lock_guard|std::condition_variable|"
+    r"std::atomic|std::thread|pthread_|threading\.(?:Lock|RLock|Thread|Condition|Event)|multiprocessing|subprocess\.|os\.system|"
+    r"shlex\.|PreToolUse|permissionDecision|"
     r"eval\(|exec\(|chmod|chown|dlopen|reinterpret_cast)\b"
 )
 DEBUG_LEFTOVER_RE = re.compile(
     r"\b(?:breakpoint\s*\(|pdb\.set_trace\s*\(|ipdb\.set_trace\s*\()|"
-    r"(?:print|printf)\s*\(\s*['\"]DEBUG\b|std::cout\s*<<\s*\"DEBUG\b"
+    r"(?:print|printf)\s*\(\s*f?['\"]DEBUG\b|std::cout\s*<<\s*\"DEBUG\b"
 )
+CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: |$)")
 TEST_WEAKEN_RE = re.compile(
-    r"^\s*@\s*(?:unittest\.skip|unittest\.expectedFailure|pytest\.mark\.skip|pytest\.mark\.xfail)\b|"
+    r"^\s*@\s*(?:unittest\.skip(?:If|Unless)?|unittest\.expectedFailure|pytest\.mark\.skip(?:if)?|pytest\.mark\.xfail)\b|"
+    r"\b(?:skipTest|SkipTest|pytest\.skip|pytest\.xfail)\s*\(|"
     r"\b(?:DISABLED_|GTEST_SKIP)\b|"
     r"\b(?:time\.sleep|std::this_thread::sleep_for)\s*\("
 )
+BUILTIN_GENERICS = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})
 SLOP_WORDS_RE = re.compile(
     r"\b(?:delve|foster|leverage|utilize|facilitate|empower|streamline|robust|"
     r"cutting-edge|game\s+changer|tapestry|realm|meticulous|intricate|paramount|"
@@ -226,6 +230,8 @@ def check_python_file(repo, rel_path, py_target):
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in ("removeprefix", "removesuffix"):
             errors.append("%s:%d: str.%s requires Python 3.9+" % (rel_path, node.lineno, node.attr))
+        elif type(node).__name__ == "Match":
+            errors.append("%s:%d: match statement requires Python 3.10+" % (rel_path, node.lineno))
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "zip":
             if any(kw.arg == "strict" for kw in node.keywords):
                 errors.append("%s:%d: zip(..., strict=) requires Python 3.10+" % (rel_path, node.lineno))
@@ -237,6 +243,15 @@ def check_python_file(repo, rel_path, py_target):
                 if any(isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr) for sub in ast.walk(ann)):
                     errors.append(
                         "%s:%d: PEP 604 `|` annotation without `from __future__ import annotations` crashes on Python 3.8"
+                        % (rel_path, getattr(ann, "lineno", node.lineno))
+                    )
+                    break
+                if py_target < (3, 9) and any(
+                    isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in BUILTIN_GENERICS
+                    for sub in ast.walk(ann)
+                ):
+                    errors.append(
+                        "%s:%d: builtin generic annotation without `from __future__ import annotations` crashes on Python 3.8"
                         % (rel_path, getattr(ann, "lineno", node.lineno))
                     )
                     break
@@ -366,6 +381,8 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
                 if m:
                     static_warnings.append("%s: banned slop word %r" % (path, m.group(0)))
                     break
+        if any(CONFLICT_MARKER_RE.match(line) for line in added):
+            static_errors.append("%s: merge conflict marker in added line" % path)
         if path in touched_test_files:
             for line in added:
                 m = TEST_WEAKEN_RE.search(line)

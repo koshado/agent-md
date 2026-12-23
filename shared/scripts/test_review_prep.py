@@ -33,6 +33,42 @@ class ReviewPrepTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.repo, ignore_errors=True)
 
+    def static_errors_of(self, path, text):
+        with open(os.path.join(self.repo, path), "w", encoding="utf-8") as f:
+            f.write(text)
+        return rp.collect(self.repo)["static_errors"]
+
+    def test_every_way_to_skip_a_test_is_an_error(self):
+        for line in (
+            "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark.skipif(True)", "self.skipTest('x')",
+            "raise unittest.SkipTest('x')", "pytest.skip('x')",
+        ):
+            with self.subTest(line=line):
+                errors = self.static_errors_of("tests/test_new.py", "assert True\n# x\n" + line + "\n")
+                self.assertTrue(any("added test skip/sleep" in e for e in errors), errors)
+
+    def test_conflict_marker_is_an_error_in_any_file(self):
+        self.assertTrue(any("conflict marker" in e for e in self.static_errors_of("a.cpp", "<<<<<<< HEAD\nint a;\n")))
+        self.assertEqual(self.static_errors_of("a.cpp", "std::cout << a;\n"), [])
+
+    def test_python_38_breakers_are_errors(self):
+        for text in ("def f(x: list[int]):\n    pass\n", "def f() -> dict[str, int]:\n    pass\n"):
+            self.assertTrue(any("builtin generic" in e for e in self.static_errors_of("b.py", text)), text)
+        match = "match x:\n    case 1:\n        pass\n"
+        self.assertTrue(any("match statement" in e for e in self.static_errors_of("b.py", match)))
+        future = "from __future__ import annotations\n\n\ndef f(x: list[int]):\n    pass\n"
+        self.assertEqual(self.static_errors_of("b.py", future), [])
+
+    def test_locks_threads_and_shell_calls_need_a_reviewer(self):
+        for path, line in (
+            ("a.cpp", "std::shared_mutex m;"), ("a.cpp", "std::scoped_lock l(m);"), ("a.cpp", "std::condition_variable c;"),
+            ("b.py", "threading.Thread(target=f)"), ("b.py", "os.system('ls')"),
+        ):
+            with self.subTest(line=line):
+                self.static_errors_of(path, line + "\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "DIFF_REVIEWER")
+                os.remove(os.path.join(self.repo, path))
+
     def test_small_clean_code_change_gets_self_tier(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("x = 2\n")
