@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -353,6 +354,23 @@ class CommandGuardTests(unittest.TestCase):
                 check=True,
             )
             self.assertEqual(json.loads(proc.stdout), expected)
+
+    def test_guard_checks_messages_when_run_through_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = os.path.join(folder, "plugin")
+            os.mkdir(plugin)
+            os.symlink(os.path.abspath(cg.__file__), os.path.join(plugin, "command_guard.py"))
+            os.symlink(plugin, os.path.join(folder, "linked"))
+            proc = subprocess.run(
+                [sys.executable, "./linked/command_guard.py"],
+                input=json.dumps(claude_payload("git commit -m 'Bad message'")),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                check=True,
+                cwd=folder,
+            )
+        self.assertIn("Conventional Commits", proc.stdout)
 
 
 if __name__ == "__main__":
