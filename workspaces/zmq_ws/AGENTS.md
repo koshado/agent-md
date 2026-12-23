@@ -21,7 +21,7 @@
     topics.
 - **Open work lives only in `src/md_files/actions/<PART>.md`** (one list per repo/part, no new plan files). Replace
   finished steps with one line under State (commit hash) or drop them; finished/superseded plans go to
-  `md_files/archive/`. `md_files` is a git repo: archive with `git mv`; the user runs any `rm`.
+  `md_files/archive/`. `md_files` is a git repo: archive with `git mv`; the user runs any `rm` there.
 - **`eval_ml` results are the user's to judge** (`ml_detector/scripts/eval_ml/`) until they say otherwise: give
   commands, don't score runs yourself. Test on the HTX pair
   `<ws>/data/2026-11-18/2026-11-18-11-55-14_utc+08_htx_dry_run_18_nov_01.bxlog` + `_02`, never

@@ -61,7 +61,8 @@ tests that cover it, commit, merge back as in section 5, and report in two or th
   have to change, or a second review that still finds a serious bug.
 - Push once the checks pass, the review is done and nothing waits on the user: fetch, merge the remote base if it moved
   and check again, then `git -C <repo> push origin <base>`. Don't push work the user said to keep local.
-- Delete what the task left behind: the `<ws>/worktrees/<topic>` folder, trial runs and scratch copies.
+- Delete what the task left behind: trial runs, scratch copies, and the `<ws>/worktrees/<topic>` folder once every
+  worktree in it is merged and removed.
 
 ## Across repos
 1. Before editing, write the interface change, the repos in order (provider first) and the merge order in `actions/`.
