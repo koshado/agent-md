@@ -26,11 +26,14 @@ REDIRECT_RE = re.compile(r"^(?:\d*|&)(?:>>?|<)(.*)$")
 SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
+AMEND_REASON = "Never amend a commit; add a new one. To undo one: `git revert --no-commit <commit>`, then commit."
+
 FALLBACK_CHECKS = (
     (re.compile(r"(?:^|[;&|\n])\s*sudo\b"), "Never run `sudo`; give the exact command to the user."),
     (re.compile(r"(?:^|[;&|\n])\s*rm\s+-[a-zA-Z]*[rR]"), "Never run recursive `rm`; give the exact command to the user."),
     (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bpush\b"), "Can't parse this push; run `git push origin <branch>` on its own."),
     (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\breset\s+--hard\b"), "Never run `git reset --hard`; give the exact command to the user."),
+    (re.compile(r"(?:^|[;&|\n])\s*git\b[^;&|\n]*\bcommit\b[^;&|\n]*\s--am(?:e|en|end)?\b"), AMEND_REASON),
 )
 
 
@@ -92,7 +95,7 @@ def split_segments(cmd):
                 continue
             if cmd.startswith("$(", i) and quote != "'":
                 end = scan(i + 2, ")")
-                buf.append(cmd[i:end] if quote else "$()")
+                buf.append(cmd[i:end].replace("\\", "\\\\").replace('"', '\\"') if quote else "$()")
                 i = end
                 continue
             if quote:
@@ -370,7 +373,7 @@ def check_git(args):
         return "Never run `git stash %s`; give the exact command to the user." % (sub_args[0],)
     if sub == "commit":
         if has_long_option(sub_args, "--amend", min_len=4):
-            return "Never amend a commit; add a new one. To undo one: `git revert --no-commit <commit>`, then commit."
+            return AMEND_REASON
         return check_commit_messages(sub_args)
     return None
 

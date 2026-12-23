@@ -241,6 +241,22 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_allowed("git commit -a --allow-empty -m 'fix(hooks): add x'")
         self.assert_allowed("git revert --no-commit abc")
 
+    def test_quotes_inside_a_heredoc_message_stay_in_the_message(self):
+        def commit(options, subject):
+            return "git commit %s-m \"$(cat <<'EOF'\n%s\nEOF\n)\"" % (options, subject)
+
+        self.assert_denied(commit("--amend ", "fix(ui): say \"can't parse\" on error"), "Never amend")
+        self.assert_denied(commit("", "fix(ui): say \"can't parse\" on every single odd error"), "limit 50")
+        self.assert_allowed(commit("", 'fix(hooks): block "git commit --amend --no-edit"'))
+        self.assert_allowed(commit("", "fix(ui): say \"can't parse\" on error"))
+        self.assert_allowed(commit("", 'fix(ui): match \\"a\\" and \\\\n'))
+        self.assert_denied("bash -c \"$(cat <<'EOF'\necho \"it's\"; rm -rf \"a b\"\nEOF\n)\"", "recursive `rm`")
+
+    def test_amend_in_an_unreadable_command_is_denied(self):
+        self.assert_denied("git commit --amend # it's", "Never amend")
+        self.assert_denied("cd /repo && git commit -q --am --no-edit # it's", "Never amend")
+        self.assert_allowed("git commit -a # it's")
+
     def test_substitution_keeps_the_outer_command_whole(self):
         for cmd in (
             "git push -u origin $(git branch --show-current)", 'git push origin "$(git branch --show-current)"',

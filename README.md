@@ -35,8 +35,9 @@ wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with 
 `command_guard.py` checks each command segment, also inside `bash/sh/zsh -c`, `( )`, `$( )`, backquotes, loops,
 `find -exec`, `xargs` and `eval`. It skips heredoc text unless a shell reads it (`bash`, `ssh`, a shell in a container).
 It does not see backquotes inside double quotes, a command string given to `ssh`, a command after `xargs --max-args 1`,
-a heredoc inside parentheses that a shell outside them reads (`bash <(cat <<EOF …)`), `find -delete` or files deleted by
-a script; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>` for base and dev branches written
-out by name, but can't see a force-push mapping already stored in a repo's git config.
+a heredoc inside parentheses that a shell outside them reads (`bash <(cat <<EOF …)`), an option with a redirection glued
+to it (`--hard>/dev/null`), `find -delete` or files deleted by a script; CLAUDE.md rule 1 still covers those. It allows
+`git push <remote> <branch>` for base and dev branches written out by name, but can't see a force-push mapping already
+stored in a repo's git config.
 
 `archive/` holds retired skills kept for reference (the multi-session `orchestrator` + `lead` protocol and the later `orchestrator` checklist). `feature` covers single-repo, parallel and cross-repo work. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
