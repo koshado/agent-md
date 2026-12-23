@@ -32,8 +32,10 @@ overrides every agent's effort, the second makes `CLAUDE_CODE_SUBAGENT_MODEL` ov
 wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with matcher `Bash` to
 `[ -f "$HOME/.claude/hooks/command_guard.py" ] && python3 "$HOME/.claude/hooks/command_guard.py" || echo '{}'`.
 
-`command_guard.py` checks each command segment, also inside `bash/sh/zsh -c`, `( )`, `$( )`, loops, `find -exec`,
-`xargs` and `eval`. It does not see `find -delete` or files deleted by a script; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>`
-for base and dev branches but can't see a force-push mapping already stored in a repo's git config.
+`command_guard.py` checks each command segment, also inside `bash/sh/zsh -c`, `( )`, `$( )`, backquotes, loops,
+`find -exec`, `xargs` and `eval`. It skips heredoc text unless a shell reads it, and does not see backquotes inside double
+quotes, `find -delete` or files deleted by a script; CLAUDE.md rule 1 still covers those. It allows
+`git push <remote> <branch>` for base and dev branches written out by name, but can't see a force-push mapping already
+stored in a repo's git config.
 
 `archive/` holds retired skills kept for reference (the multi-session `orchestrator` + `lead` protocol and the later `orchestrator` checklist). `feature` covers single-repo, parallel and cross-repo work. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.
