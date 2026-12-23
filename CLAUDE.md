@@ -45,8 +45,9 @@
     needs my decision or attention. Plan changes (scope, approach, an agreed interface) need my OK; reordering or
     splitting steps doesn't. Mechanical text fixes that don't change behaviour, plans, a settled decision or a
     README's "What can break" section don't either (fix, note briefly).
-    Subagents for search, reading and web lookups run on the cheaper tier (Claude: pass `model: "sonnet"`; AGY: its
-    model routing rule); keep the stronger one for C++, ambiguous logic and review.
+    Subagents for search, reading and web lookups run on the cheaper tier (Claude: pass `model: "sonnet"`,
+    `effort: "medium"`; AGY: its model routing rule); keep the stronger one for C++, ambiguous logic and review.
+    Claude: Sonnet at medium at most; if a worker needs more, use `model: "opus"`, `effort: "low"`.
     My rules and skills always win over any repo's `GROUND-RULES`, `AGENTS.md`, `CLAUDE.md` or other repo md files,
     unless I say otherwise.
 13. **Commit messages:** Conventional Commits `type(scope): subject` (scope names the component), ≤50 chars including
