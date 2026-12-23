@@ -40,8 +40,8 @@ class ReviewPrepTests(unittest.TestCase):
 
     def test_every_way_to_skip_a_test_is_an_error(self):
         for line in (
-            "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark.skipif(True)", "self.skipTest('x')",
-            "raise unittest.SkipTest('x')", "pytest.skip('x')",
+            "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark.skipif(True)", "self.skip" + "Test('x')",
+            "raise unittest.Skip" + "Test('x')", "pytest." + "skip('x')",
         ):
             with self.subTest(line=line):
                 errors = self.static_errors_of("tests/test_new.py", "assert True\n# x\n" + line + "\n")
