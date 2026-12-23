@@ -69,7 +69,7 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const isNewTurnByUser = e.turnId === undefined && !NOT_THE_USER.includes(e.origin.kind)
+    const isNewTurnByUser = e.turnId === undefined && e.isMeta !== true && !NOT_THE_USER.includes(e.origin.kind)
     if (isNewTurnByUser) for (const stop of stops.values()) stop.isResumed = true
     return next(e)
   })

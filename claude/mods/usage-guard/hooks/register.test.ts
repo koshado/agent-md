@@ -83,6 +83,7 @@ test('a notification or a message typed during the handover does not resume', as
   engine(on, () => usage(97))
   await stopped($)
   await $.prompt.submit({ text: 'agent finished', wait: false, origin: { kind: 'task-notification' } })
+  await $.prompt.submit({ text: 'idle notice', wait: false, isMeta: true, origin: { kind: 'unclassified' } })
   await $.prompt.submit({ text: 'and this', wait: false, turnId: 't1', origin: { kind: 'composer' } })
   expect((await $.tool.call(bash)).deny).toMatch(/end the turn/)
 })
