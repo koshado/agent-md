@@ -69,6 +69,8 @@ class CommandGuardTests(unittest.TestCase):
                 self.assert_asked(cmd, word)
         self.assert_allowed("grep -rn rsync /mnt/hdd/agent-md")
         self.assert_allowed("echo 'ssh host'")
+        self.assert_allowed("command -v sshpass")
+        self.assert_allowed("env -u sshpass git status")
         self.assert_allowed("cat > notes.md <<'EOF'\nssh aib@10.0.0.1\nEOF")
 
     def test_deny_beats_force_ask_in_compound_commands(self):

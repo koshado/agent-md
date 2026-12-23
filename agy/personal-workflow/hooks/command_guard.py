@@ -179,7 +179,7 @@ def split_segments(cmd):
     return [s.strip() for s in segments if s.strip()]
 
 
-def strip_wrappers(tokens):
+def strip_wrappers(tokens, wrappers_seen=None):
     """Skip leading env assignments, shell keywords and command wrappers with their options."""
     idx = 0
     while idx < len(tokens):
@@ -197,6 +197,8 @@ def strip_wrappers(tokens):
                 return []
             value_at = next((k for k, c in enumerate(opt) if k and c in WRAPPER_VALUE_FLAGS[wrapper]), None)
             idx += 2 if not opt.startswith("--") and value_at == len(opt) - 1 else 1
+        if wrappers_seen is not None:
+            wrappers_seen.append(wrapper)
         if wrapper == "timeout":
             idx += 1
     return tokens[idx:]
@@ -400,10 +402,11 @@ def check_segment(segment):
                 if verdict[0] == "deny":
                     return verdict
         return verdict
-    stripped = strip_wrappers(tokens)
+    wrappers_seen = []
+    stripped = strip_wrappers(tokens, wrappers_seen)
     prefix = tokens[: len(tokens) - len(stripped)]
     tokens = stripped
-    used_sshpass = any(t.rsplit("/", 1)[-1] == "sshpass" for t in prefix)
+    used_sshpass = "sshpass" in wrappers_seen
     if any(ENV_ASSIGN_RE.match(t) and t.startswith("GIT_CONFIG") for t in prefix):
         return ("deny", "Never set GIT_CONFIG* variables for a command; they can turn a push into a force push.")
     if not tokens:
