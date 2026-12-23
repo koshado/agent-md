@@ -183,6 +183,54 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git restore foo")
 
 
+    def test_commands_behind_shell_syntax_are_checked(self):
+        for cmd in (
+            "(rm -rf x)", "{ rm -rf x; }", "x=$(rm -rf y)", "`rm -rf y`", "if true; then rm -rf x; fi",
+            "for d in a b; do rm -rf $d; done", "! rm -rf x", "f() { rm -rf x; }",
+        ):
+            self.assert_denied(cmd, "recursive `rm`")
+        self.assert_denied("(git push -f origin main)")
+        self.assert_allowed("for f in a b; do rm $f; done")
+        self.assert_allowed("(cd /x && git status)")
+
+    def test_commands_behind_wrappers_are_checked(self):
+        for cmd in (
+            "time rm -rf x", "nice -n 5 rm -rf x", "timeout -s KILL 5 rm -rf x", "env -u A rm -rf x",
+            "/usr/bin/env -i rm -rf x", "ls | xargs -n 1 rm -rf", "find . -name a -exec rm -rf {} +", 'eval "rm -rf x"',
+            "nohup nice rm -rf x",
+        ):
+            self.assert_denied(cmd, "recursive `rm`")
+        self.assert_denied("timeout 5 bash -c 'git push'")
+        self.assert_allowed("ls | xargs grep -l foo")
+        self.assert_allowed("timeout 60 python3 -m unittest")
+        self.assert_allowed("find . -name a -exec grep -l b {} +")
+
+    def test_heredoc_body_is_data_unless_a_shell_reads_it(self):
+        self.assert_allowed("cat > a.sh <<'E'\nsudo apt install x\nE")
+        self.assert_allowed("cat > a.md <<E\nrm -rf build\nE\ngit status")
+        self.assert_allowed("python3 - <<'E'\nx = \"it's\"\ngit push\nE")
+        self.assert_denied("cat > a.md <<E\nx\nE\nrm -rf build", "recursive `rm`")
+        self.assert_denied("cat <<A <<B\nx\nA\ny\nB\nrm -rf build", "recursive `rm`")
+        self.assert_denied("cat <<E; rm -rf build\nx\nE", "recursive `rm`")
+        self.assert_denied("bash <<E\nrm -rf x\nE", "recursive `rm`")
+        self.assert_denied("cat <<E | bash\nrm -rf x\nE", "recursive `rm`")
+        self.assert_denied("echo $((1 << 4))\nrm -rf x", "recursive `rm`")
+        self.assert_denied("cat <<< EOF\nrm -rf x\nEOF", "recursive `rm`")
+
+    def test_history_rewrites_and_overwrites_are_denied(self):
+        for cmd in (
+            "git pull --rebase", "git pull -r origin main", "git switch -C main",
+            "git switch -f main", "git switch --discard-changes main", "git switch --di main", "git branch -f main HEAD~3",
+            "git branch -M main", "git update-ref refs/heads/main HEAD~2", "git filter-branch --all",
+            "git worktree remove -f a", "git restore --staged --work a", "git push origin refs/heads/feat/x",
+        ):
+            self.assert_denied(cmd)
+        for cmd in (
+            "git pull", "git pull --rebase=false", "git switch --detach main", "git switch -c feat/x", "git restore -S a",
+            "git worktree remove a", "git branch feat/x", "git push origin refs/heads/main",
+        ):
+            self.assert_allowed(cmd)
+
     def test_agy_camel_case_command_line(self):
         payload = {
             "hookEventName": "PreToolUse",

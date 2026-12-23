@@ -11,10 +11,14 @@ CONVENTIONAL_RE = re.compile(
 AI_ATTRIBUTION_RE = re.compile(r"\b(?:co-authored-by:|generated\s+with\b)", re.IGNORECASE)
 VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
-WRAPPER_CMDS = frozenset({"env", "exec", "command", "nohup"})
+WRAPPER_CMDS = frozenset({
+    "env", "exec", "command", "nohup", "time", "nice", "ionice", "timeout", "setsid", "stdbuf", "xargs",
+})
+SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{"})
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-HEREDOC_RE = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
+HEREDOC_RE = re.compile(r"<<-?\s*\\?['\"]?(\w+)['\"]?")
 SHELLS = frozenset({"bash", "sh", "zsh"})
+GUARDED_CMDS = SHELLS | {"git", "rm", "sudo", "dd", "eval"}
 SHELL_VALUE_FLAGS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 COMMIT_BOOL_FLAGS = frozenset("aenqsv")
 
@@ -26,10 +30,34 @@ FALLBACK_CHECKS = (
 )
 
 
+def runs_shell(segment):
+    """True if the segment's command is bash, sh or zsh."""
+    try:
+        tokens = strip_wrappers(shlex.split(segment))
+    except ValueError:
+        return True
+    return bool(tokens) and tokens[0].rsplit("/", 1)[-1] in SHELLS
+
+
+def heredoc_end(cmd, start, delimiter):
+    """Return (body end, position after the delimiter line) of a heredoc body, or None without a delimiter line."""
+    pos = start
+    while pos < len(cmd):
+        stop = cmd.find("\n", pos)
+        stop = len(cmd) if stop < 0 else stop
+        if cmd[pos:stop].strip() == delimiter:
+            return pos, stop
+        pos = stop + 1
+    return None
+
+
 def split_segments(cmd):
-    """Split a shell command on unquoted ;, &&, ||, | and newlines."""
+    """Split a shell command on unquoted ;, &&, ||, |, newlines, parentheses and backquotes.
+    A heredoc body is left out unless a shell on its line reads it."""
     segments = []
     buf = []
+    delimiters = []
+    line_start = 0
     quote = None
     escaped = False
     i = 0
@@ -57,10 +85,31 @@ def split_segments(cmd):
             buf.append(ch)
             i += 1
             continue
-        if ch in (";", "\n"):
+        if cmd.startswith("<<<", i):
+            buf.append("<<<")
+            i += 3
+            continue
+        heredoc = HEREDOC_RE.match(cmd, i)
+        if heredoc:
+            delimiters.append(heredoc.group(1))
+            buf.append(heredoc.group(0))
+            i = heredoc.end()
+            continue
+        if ch in ";\n()`":
             segments.append("".join(buf))
             buf = []
             i += 1
+            if ch == "\n":
+                to_shell = delimiters and any(runs_shell(s) for s in segments[line_start:] if s.strip())
+                for delimiter in delimiters:
+                    end = heredoc_end(cmd, i, delimiter)
+                    if end is None:
+                        break
+                    if to_shell:
+                        segments.extend(split_segments(cmd[i : end[0]]))
+                    i = end[1]
+                delimiters = []
+                line_start = len(segments)
             continue
         if ch in ("&", "|"):
             if i + 1 < n and cmd[i + 1] == ch:
@@ -88,18 +137,16 @@ def split_segments(cmd):
 
 
 def strip_wrappers(tokens):
-    """Skip leading env assignments and benign command wrappers."""
+    """Skip leading env assignments, shell keywords and command wrappers with their options."""
     idx = 0
     while idx < len(tokens):
         tok = tokens[idx]
-        if ENV_ASSIGN_RE.match(tok):
+        if ENV_ASSIGN_RE.match(tok) or tok in SHELL_KEYWORDS:
             idx += 1
             continue
-        if tok in WRAPPER_CMDS:
-            idx += 1
-            continue
-        if tok == "timeout" and idx + 1 < len(tokens):
-            idx += 2
+        if tok.rsplit("/", 1)[-1] in WRAPPER_CMDS:
+            later = range(idx + 1, len(tokens))
+            idx = next((j for j in later if tokens[j].rsplit("/", 1)[-1] in GUARDED_CMDS), idx + 1)
             continue
         break
     return tokens[idx:]
@@ -144,7 +191,7 @@ def has_long_option(args, *options, min_len=5):
 
 def unwrap_heredoc(msg):
     """Return the body of a `$(cat <<EOF ... EOF)` message, the message itself, or None if unreadable."""
-    if not msg.lstrip().startswith("$("):
+    if not msg.lstrip().startswith("$(") and msg != "$":
         return msg
     lines = msg.splitlines()
     m = HEREDOC_RE.search(lines[0])
@@ -223,12 +270,15 @@ def check_push(git_opts, sub_args):
         return "Push allows only -q/-v/-u; give any other push command to the user."
     if len(rest) != 2:
         return "Push names the remote and one branch: `git push origin <branch>`."
-    ref = rest[1]
+    ref = rest[1][len("refs/heads/") :] if rest[1].startswith("refs/heads/") else rest[1]
     if ":" in ref or ref.startswith("+") or "*" in ref:
         return "Push a branch by name, never a `:`, `+` or `*` refspec; give the exact command to the user."
     if ref == "HEAD" or FEATURE_BRANCH_RE.match(ref):
         return "Never push a feature branch (or HEAD); push the base after merge-back."
     return None
+
+
+RESTORE_INDEX_FLAGS = frozenset({"--staged", "-S", "-q", "--quiet", "--"})
 
 
 def check_git(args):
@@ -241,9 +291,11 @@ def check_git(args):
         return check_push(args[: len(args) - len(sub_args) - 1], sub_args)
     if sub == "config" and any(PUSH_CONFIG_KEY_RE.match(a) for a in sub_args):
         return "Never set remote.*.push or remote.*.mirror; give the exact command to the user."
-    if sub == "restore" and "--staged" in sub_args and not any(a in ("--worktree", "-W") for a in sub_args):
+    if sub == "restore" and {"--staged", "-S"} & set(sub_args) and all(
+        a in RESTORE_INDEX_FLAGS for a in sub_args if a.startswith("-")
+    ):
         return None
-    if sub in ("rebase", "clean", "restore"):
+    if sub in ("rebase", "clean", "restore", "filter-branch", "update-ref"):
         return "Never run `git %s`; give the exact command to the user." % (sub,)
     if sub == "checkout":
         return "Never run `git checkout`; use `git switch` for branches and never overwrite files."
@@ -254,6 +306,18 @@ def check_git(args):
         if has_short_flag(sub_args, ("D", "f", "r")) or has_long_option(sub_args, "--force", "--remotes"):
             return "Never force-delete branches (`git branch -D`); give the exact command to the user."
         return None
+    if sub == "branch" and has_short_flag(sub_args, ("f", "M", "C")):
+        return "Never move or overwrite a branch (`git branch -f/-M/-C`); give the exact command to the user."
+    if sub == "switch" and (
+        has_short_flag(sub_args, ("f", "C")) or has_long_option(sub_args, "--discard-changes", "--force-create", min_len=4)
+    ):
+        return "Never run `git switch` with -f, -C or --discard-changes; give the exact command to the user."
+    if sub == "pull" and (
+        has_short_flag(sub_args, ("r",)) or any(a.startswith("--rebase") and a != "--rebase=false" for a in sub_args)
+    ):
+        return "Never pull with rebase; use `git fetch` and `git merge`."
+    if sub == "worktree" and sub_args[:1] == ["remove"] and has_short_flag(sub_args, ("f",)):
+        return "Never force-remove a worktree; give the exact command to the user."
     if sub == "stash" and sub_args and sub_args[0] in ("drop", "clear"):
         return "Never run `git stash %s`; give the exact command to the user." % (sub_args[0],)
     if sub == "commit":
@@ -313,6 +377,11 @@ def check_segment(segment):
         return "Never export GIT_CONFIG* variables; they can turn a push into a force push."
     if cmd == "git":
         return check_git(args)
+    if cmd == "eval":
+        return check_command(" ".join(args))
+    if cmd == "find":
+        starts = [i + 1 for i, a in enumerate(args) if a in ("-exec", "-execdir")]
+        return next(filter(None, (check_command(" ".join(map(shlex.quote, args[i:]))) for i in starts)), None)
     if cmd in SHELLS:
         inner = extract_shell_c_command(args)
         if inner is not None:
