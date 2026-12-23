@@ -73,10 +73,10 @@ Work directly in one session from branch to merge; stop only for what needs the 
 ## 4. Review
 - Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
   suspect subtle logic, math or cross-repo risk the script can't see):
-  - `SKIP` (docs/comments/formatting only, no hazard edits): quick self-check.
+  - `SKIP` (docs/comments/formatting only, no hazard edits, no rule or skill text): quick self-check.
   - `SELF` (bounded change with passing gate + static checks, no high-risk files/primitives/modified tests/hazard
-    edits): read the full diff against the acceptance criteria, constraints and edge cases yourself; skip
-    `diff-reviewer`.
+    edits; also rule, skill and agent-prompt text): read the full diff against the acceptance criteria, constraints
+    and edge cases yourself; skip `diff-reviewer`.
   - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
     config contracts, concurrency/subprocess/parser primitives, >150 C/C++ lines or >4 C/C++ files, >250 code lines
     or >6 code files, >25 untested C/C++ lines, or >50 untested non-C++ code lines): once the code is final, run

@@ -107,6 +107,36 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(len(info["static_warnings"]), 1)
         self.assertIn("leverage", info["static_warnings"][0])
 
+    def test_agent_rule_text_gets_self_tier(self):
+        for path in (
+            "CLAUDE.md", "ws/AGENTS.md", "guides/CODING_RULES.md", "shared/skills/feature/SKILL.md",
+            "shared/skills/feature/references/steps.md", "claude/agents/Explore.md", "agy/rules/routing.md",
+        ):
+            with self.subTest(path=path):
+                full = os.path.join(self.repo, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                self.static_errors_of(path, "- Never do X.\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "SELF")
+                os.remove(full)
+
+    def test_plain_docs_keep_skip_tier(self):
+        for path in ("docs/agents.txt", "docs/skills.md", "guides/ENGINEERING_GUIDE_CPP.md"):
+            with self.subTest(path=path):
+                full = os.path.join(self.repo, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                self.static_errors_of(path, "Some text.\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "SKIP")
+                os.remove(full)
+
+    def test_renaming_agent_rules_to_a_plain_doc_gets_self_tier(self):
+        with open(os.path.join(self.repo, "CLAUDE.md"), "w", encoding="utf-8") as f:
+            f.write("".join("- Rule %d.\n" % i for i in range(12)))
+        git(self.repo, "add", "CLAUDE.md")
+        git(self.repo, "commit", "-m", "docs: add rules")
+        git(self.repo, "switch", "-c", "docs/retire-rules")
+        git(self.repo, "mv", "CLAUDE.md", "old_notes.md")
+        self.assertEqual(rp.collect(self.repo, base="feat/demo")["review_tier"], "SELF")
+
     def test_detects_modified_existing_test_and_hazard_section(self):
         with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
             f.write("@unittest.skip('flaky')\ndef test_x(): pass\n")

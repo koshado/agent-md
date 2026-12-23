@@ -22,6 +22,9 @@ VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 
 DOC_EXTS = (".md", ".txt", ".rst")
 DOC_NAMES = frozenset({".gitignore", "license"})
+AGENT_RULE_RE = re.compile(
+    r"(?:^|/)(?:(?:claude|agents|gemini|skill|coding_rules)\.md$|(?:skills|agents|rules)/.*\.md$)", re.IGNORECASE
+)
 CPP_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx")
 HIGH_RISK_EXTS = (".fbs", ".cu", ".cuh", ".cmake")
 HIGH_RISK_NAMES = frozenset({
@@ -96,6 +99,11 @@ def is_doc_path(path):
     low = path.lower()
     base = os.path.basename(low)
     return low.endswith(DOC_EXTS) or base in DOC_NAMES
+
+
+def is_agent_rule_path(path):
+    """True for markdown that agents follow: rules files, skills, agent prompts."""
+    return bool(AGENT_RULE_RE.search(path))
 
 
 def is_test_path(path):
@@ -383,6 +391,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
     code_files = set()
     code_lines = 0
     all_touched = set(new_path for _, _, new_path in entries) | set(untracked)
+    agent_rules_touched = any(is_agent_rule_path(p) for p in all_touched | set(old_path for _, old_path, _ in entries))
 
     for status, old_path, new_path in entries:
         if is_high_risk_path(old_path) and old_path != new_path:
@@ -456,7 +465,12 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
             or code_lines > CODE_SELF_MAX_LINES
         )
         review_effort = "high" if high_effort else "medium"
-    elif not code_files and not touched_test_files and all(is_doc_path(p) for p in all_touched):
+    elif (
+        not code_files
+        and not touched_test_files
+        and not agent_rules_touched
+        and all(is_doc_path(p) for p in all_touched)
+    ):
         review_tier = "SKIP"
         review_effort = None
     else:
