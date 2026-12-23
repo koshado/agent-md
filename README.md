@@ -10,7 +10,7 @@ symlink at the path it expects.
 | `shared/skills/sherlock`, `shared/skills/socratic-tutor`, `shared/skills/web-handover` | `~/.claude/skills/<name>` and `~/.gemini/config/skills/<name>` |
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` and `agy/personal-workflow/hooks/handover_guard.py` |
 | `shared/hooks/command_guard.py` | `~/.claude/hooks/command_guard.py` and `agy/personal-workflow/hooks/command_guard.py` |
-| `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.6 / §4) |
+| `shared/scripts/review_prep.py` | deterministic gate, static checks and objective `REVIEW_TIER` (`feature` §3.7 / §4) |
 | `shared/scripts/bx_gate.py` | `zmq_ws` gate: `--quick` per commit (test targets and tests), full once per branch (`bxbuild`, tests, `review_prep`) |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
 | `agy/personal-workflow/` (AGY plugin: agents, `hooks.json`) | `~/.gemini/config/plugins/personal-workflow` |
@@ -32,8 +32,12 @@ overrides every agent's effort, the second makes `CLAUDE_CODE_SUBAGENT_MODEL` ov
 wires it via `agy/personal-workflow/hooks.json`). Wire a `PreToolUse` hook with matcher `Bash` to
 `[ -f "$HOME/.claude/hooks/command_guard.py" ] && python3 "$HOME/.claude/hooks/command_guard.py" || echo '{}'`.
 
-`command_guard.py` checks each command segment and the command inside `bash/sh/zsh -c`. It does not see commands run
-through `find -exec`, `xargs` or `eval`; CLAUDE.md rule 1 still covers those. It allows `git push <remote> <branch>`
-for base and dev branches but can't see a force-push mapping already stored in a repo's git config.
+`command_guard.py` checks each command segment, also inside `bash/sh/zsh -c`, `( )`, `$( )`, backquotes, loops,
+`find -exec`, `xargs` and `eval`. It skips heredoc text unless a shell reads it (`bash`, `ssh`, a shell in a container).
+It does not see backquotes inside double quotes, a command string given to `ssh`, a command after `xargs --max-args 1`,
+a heredoc inside parentheses that a shell outside them reads (`bash <(cat <<EOF …)`), an option with a redirection glued
+to it (`--hard>/dev/null`), `find -delete` or files deleted by a script; CLAUDE.md rule 1 still covers those. It allows
+`git push <remote> <branch>` for base and dev branches written out by name, but can't see a force-push mapping already
+stored in a repo's git config.
 
 `archive/` holds retired skills kept for reference (the multi-session `orchestrator` + `lead` protocol and the later `orchestrator` checklist). `feature` covers single-repo, parallel and cross-repo work. The agents (`diff-reviewer`, `Explore`) are kept as two copies, one per harness, so each subagent prompt stands on its own.

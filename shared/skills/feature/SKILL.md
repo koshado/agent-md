@@ -23,11 +23,13 @@ Work directly in one session from branch to merge; stop only for what needs the 
 **Cross-repo changes** (one change that must land in `bxschema` or `bxmw` and in the repos that use them), in order:
 1. **Contract freeze:** agree the `.fbs` fields, topics or config keys, the repo order and the test invariants with the
    user; record them in the owning `actions/` files.
-2. **Shared repos first:** edit `bxschema` / `bxmw`, run §3 and §4, merge back. Nothing downstream builds while
-   `build/bxmw` moves.
-3. **Downstream repos:** §1–§6 per repo; with subagents, one per repo, under the spawn rule above.
+2. **Shared repos first:** edit `bxschema` / `bxmw`, run §3 and §4, merge back locally, don't push yet. Nothing
+   downstream builds while `build/bxmw` moves.
+3. **Downstream repos:** §1–§6 per repo, without the push; with subagents, one per repo, under the spawn rule above.
 4. **Check them together:** one offline replay through the producer and its consumers (§5), or give the user the exact
    commands; update `actions/`.
+5. **Push together:** once every repo is merged and step 4 passes, push them one after another, shared repos first. A
+   shared repo pushed alone breaks the others' builds for the team.
 
 ## 1. Before editing
 - Know the base branch and the acceptance criteria, each one observable. A port or refactor also has: behaviour
@@ -48,29 +50,33 @@ Work directly in one session from branch to merge; stop only for what needs the 
    so the one gate and review cover them. Then build, then the change's tests and the existing tests (zmq_ws:
    `bx_gate.py <pkg>`). Fast tests only: no training, long evaluations or hardware.
 2. Classify a failure before editing. CODE_BUG: fix the code, leave the tests. SPEC_CHANGE (an existing test's
-   expectation must change): stop, the user decides. DESIGN_FLAW: stop, escalate. The same failure after 3 fixes is
-   a DESIGN_FLAW.
+   expectation must change): stop, the user decides. This holds when the request itself contradicts the test: leave
+   the test as it is, try the new expectation in a throwaway copy, and name the test and the edit in the question.
+   DESIGN_FLAW: stop, escalate. The same failure after 3 fixes is a DESIGN_FLAW.
 3. The checks are read-only: never edit, loosen, skip or delete an existing test, its registration in the build, or
    a doc's "What can break" section without the user's OK.
 4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
    shared state) or report it with the evidence. The user decides on deleting it.
-5. Run the full gate yourself; if an opt-in worker implemented the change, its quick-check "all green" is not
+5. Tests that can't run here (a missing package, no build) are not green. Search them for the names the change
+   touches, directly or through a caller. None: they don't block the merge; name them in the report. Any: leave the
+   branch unmerged and give the user the command that runs them.
+6. Run the full gate yourself; if an opt-in worker implemented the change, its quick-check "all green" is not
    evidence.
-6. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
+7. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
-   and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
-   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus
-   `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
-7. Don't re-run a passing check unless the code it covers changed. No benchmarks or old/new comparisons beyond §5
+   and 3.8 compat, conflict markers, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks
+   `EXISTING_TESTS_MODIFIED` and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER`
+   (plus `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
+8. Don't re-run a passing check unless the code it covers changed. No benchmarks or old/new comparisons beyond §5
    unless the user asks. For a hard-to-reproduce bug or a risky migration, check as much as needed.
 
 ## 4. Review
 - Follow `REVIEW_TIER` from `review_prep.py` (never downgrade it; you may escalate `SELF` → `DIFF_REVIEWER` when you
   suspect subtle logic, math or cross-repo risk the script can't see):
-  - `SKIP` (docs/comments/formatting only, no hazard edits): quick self-check.
+  - `SKIP` (docs/comments/formatting only, no hazard edits, no rule or skill text): quick self-check.
   - `SELF` (bounded change with passing gate + static checks, no high-risk files/primitives/modified tests/hazard
-    edits): read the full diff against the acceptance criteria, constraints and edge cases yourself; skip
-    `diff-reviewer`.
+    edits; also rule, skill and agent-prompt text): read the full diff against the acceptance criteria, constraints
+    and edge cases yourself; skip `diff-reviewer`.
   - `DIFF_REVIEWER` (triggered objectively by modified existing tests, `"What can break"` edits, schemas/build/hooks/
     config contracts, concurrency/subprocess/parser primitives, >150 C/C++ lines or >4 C/C++ files, >250 code lines
     or >6 code files, >25 untested C/C++ lines, or >50 untested non-C++ code lines): once the code is final, run
@@ -80,9 +86,10 @@ Work directly in one session from branch to merge; stop only for what needs the 
     (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
     patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
     `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
-    the untracked files from `git -C <repo> status --porcelain`,
+    the untracked files from `git -C <repo> status --porcelain --untracked-files=all`,
     the path(s) to the READMEs of touched packages (for their `"What can break"` sections), and rules from your memory
     the code must follow. Never your opinion of the code.
+    No tool to start `diff-reviewer`: read the diff yourself, leave the branch unmerged, and say the review is open.
 - Triage; don't re-review the diff:
   - BLOCKER or MAJOR: read the cited code (whole functions) and check the scenario holds. It holds: fix. It doesn't:
     drop it, with one line why.

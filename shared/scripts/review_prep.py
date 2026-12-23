@@ -22,6 +22,9 @@ VAGUE_VERBS = frozenset({"update", "improve", "enhance", "address"})
 
 DOC_EXTS = (".md", ".txt", ".rst")
 DOC_NAMES = frozenset({".gitignore", "license"})
+AGENT_RULE_RE = re.compile(
+    r"(?:^|/)(?:(?:claude|agents|gemini|skill|coding_rules)\.md$|(?:skills|agents|rules)/.*\.md$)", re.IGNORECASE
+)
 CPP_EXTS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx")
 HIGH_RISK_EXTS = (".fbs", ".cu", ".cuh", ".cmake")
 HIGH_RISK_NAMES = frozenset({
@@ -35,19 +38,25 @@ HIGH_RISK_NAMES = frozenset({
     "pyproject.toml",
 })
 HIGH_RISK_CODE_RE = re.compile(
-    r"\b(?:std::mutex|std::unique_lock|std::lock_guard|std::atomic|std::thread|pthread_|"
-    r"threading\.Lock|multiprocessing|subprocess\.|shlex\.|PreToolUse|permissionDecision|"
+    r"\b(?:std::(?:\w+_)?mutex|std::unique_lock|std::shared_lock|std::scoped_lock|std::lock_guard|std::condition_variable|"
+    r"std::atomic|std::thread|pthread_|threading\.(?:Lock|RLock|Thread|Condition|Event)|multiprocessing|subprocess\.|os\.system|"
+    r"shlex\.|PreToolUse|permissionDecision|"
     r"eval\(|exec\(|chmod|chown|dlopen|reinterpret_cast)\b"
 )
 DEBUG_LEFTOVER_RE = re.compile(
     r"\b(?:breakpoint\s*\(|pdb\.set_trace\s*\(|ipdb\.set_trace\s*\()|"
-    r"(?:print|printf)\s*\(\s*['\"]DEBUG\b|std::cout\s*<<\s*\"DEBUG\b"
+    r"(?:print|printf)\s*\(\s*f?['\"]DEBUG\b|std::cout\s*<<\s*\"DEBUG\b"
 )
+CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: |$)")
 TEST_WEAKEN_RE = re.compile(
-    r"^\s*@\s*(?:unittest\.skip|unittest\.expectedFailure|pytest\.mark\.skip|pytest\.mark\.xfail)\b|"
-    r"\b(?:DISABLED_|GTEST_SKIP)\b|"
+    r"^\s*@\s*(?:unittest\.)?(?:skip(?:If|Unless)?|expectedFailure)\b|"
+    r"\bpytest\.mark\.(?:skip(?:if)?|xfail)\b|"
+    r"\b(?:skipTest|SkipTest|pytest\.(?:skip|xfail|importorskip))\s*\(|"
+    r"\braise\s+(?:unittest\.)?SkipTest\b|"
+    r"\bDISABLED_\w|\bGTEST_SKIP\b|"
     r"\b(?:time\.sleep|std::this_thread::sleep_for)\s*\("
 )
+BUILTIN_GENERICS = frozenset({"list", "dict", "tuple", "set", "frozenset", "type"})
 SLOP_WORDS_RE = re.compile(
     r"\b(?:delve|foster|leverage|utilize|facilitate|empower|streamline|robust|"
     r"cutting-edge|game\s+changer|tapestry|realm|meticulous|intricate|paramount|"
@@ -90,6 +99,11 @@ def is_doc_path(path):
     low = path.lower()
     base = os.path.basename(low)
     return low.endswith(DOC_EXTS) or base in DOC_NAMES
+
+
+def is_agent_rule_path(path):
+    """True for markdown that agents follow: rules files, skills, agent prompts."""
+    return bool(AGENT_RULE_RE.search(path))
 
 
 def is_test_path(path):
@@ -200,6 +214,26 @@ def check_branch_commits(repo, merge_base):
     return errors
 
 
+def evaluated_annotations(tree):
+    """Yield the annotations Python evaluates: signatures, and module or class variables, but not function locals."""
+    stack = [(tree, False)]
+    while stack:
+        node, in_function = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = node.args
+            for arg in a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]:
+                if arg is not None and arg.annotation:
+                    yield arg.annotation
+            if node.returns:
+                yield node.returns
+            in_function = True
+        elif isinstance(node, ast.ClassDef):
+            in_function = False
+        elif isinstance(node, ast.AnnAssign) and not in_function:
+            yield node.annotation
+        stack.extend((child, in_function) for child in ast.iter_child_nodes(node))
+
+
 def check_python_file(repo, rel_path, py_target):
     """Check syntax and Python 3.8 compatibility on a changed .py file."""
     full = os.path.join(repo, rel_path)
@@ -226,20 +260,28 @@ def check_python_file(repo, rel_path, py_target):
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in ("removeprefix", "removesuffix"):
             errors.append("%s:%d: str.%s requires Python 3.9+" % (rel_path, node.lineno, node.attr))
+        elif type(node).__name__ == "Match":
+            errors.append("%s:%d: match statement requires Python 3.10+" % (rel_path, node.lineno))
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "zip":
             if any(kw.arg == "strict" for kw in node.keywords):
                 errors.append("%s:%d: zip(..., strict=) requires Python 3.10+" % (rel_path, node.lineno))
-        elif not has_future_ann and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            ann_nodes = [a.annotation for a in node.args.args + node.args.kwonlyargs if a.annotation]
-            if node.returns:
-                ann_nodes.append(node.returns)
-            for ann in ann_nodes:
-                if any(isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr) for sub in ast.walk(ann)):
-                    errors.append(
-                        "%s:%d: PEP 604 `|` annotation without `from __future__ import annotations` crashes on Python 3.8"
-                        % (rel_path, getattr(ann, "lineno", node.lineno))
-                    )
-                    break
+    if has_future_ann:
+        return errors
+    for ann in evaluated_annotations(tree):
+        parts = list(ast.walk(ann))
+        if any(isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr) for sub in parts):
+            kind = "PEP 604 `|`"
+        elif py_target < (3, 9) and any(
+            isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in BUILTIN_GENERICS
+            for sub in parts
+        ):
+            kind = "builtin generic"
+        else:
+            continue
+        errors.append(
+            "%s:%d: %s annotation without `from __future__ import annotations` crashes on Python 3.8"
+            % (rel_path, ann.lineno, kind)
+        )
     return errors
 
 
@@ -309,7 +351,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
         changed.append(entry_label)
         entry_labels.append(entry_label)
 
-    porcelain, _ = run_git(repo, "status", "--porcelain")
+    porcelain, _ = run_git(repo, "status", "--porcelain", "--untracked-files=all")
     untracked = [line[3:] for line in porcelain.splitlines() if line.startswith("?? ")]
 
     hazard_edits = what_can_break_touched(repo, merge_base, entries)
@@ -349,6 +391,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
     code_files = set()
     code_lines = 0
     all_touched = set(new_path for _, _, new_path in entries) | set(untracked)
+    agent_rules_touched = any(is_agent_rule_path(p) for p in all_touched | set(old_path for _, old_path, _ in entries))
 
     for status, old_path, new_path in entries:
         if is_high_risk_path(old_path) and old_path != new_path:
@@ -366,6 +409,8 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
                 if m:
                     static_warnings.append("%s: banned slop word %r" % (path, m.group(0)))
                     break
+        if any(CONFLICT_MARKER_RE.match(line) for line in added):
+            static_errors.append("%s: merge conflict marker in added line" % path)
         if path in touched_test_files:
             for line in added:
                 m = TEST_WEAKEN_RE.search(line)
@@ -420,7 +465,12 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
             or code_lines > CODE_SELF_MAX_LINES
         )
         review_effort = "high" if high_effort else "medium"
-    elif not code_files and not touched_test_files and all(is_doc_path(p) for p in all_touched):
+    elif (
+        not code_files
+        and not touched_test_files
+        and not agent_rules_touched
+        and all(is_doc_path(p) for p in all_touched)
+    ):
         review_tier = "SKIP"
         review_effort = None
     else:

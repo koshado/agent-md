@@ -127,7 +127,6 @@ class CommandGuardTests(unittest.TestCase):
     def test_commit_message_rules(self):
         self.assert_allowed('git commit -m "feat(hooks): add command guard"')
         self.assert_allowed('git -C /repo commit -m "docs: mention rm -rf and git push"')
-        self.assert_allowed("git commit --amend --no-edit")
         self.assert_denied('git commit -m "feat(hooks):   "', "Conventional Commits")
         self.assert_denied('git commit -m "feat(hooks):  Add command guard"', "lowercase")
         self.assert_denied('git commit -m "feat(hooks): add command guard."', "period")
@@ -182,6 +181,155 @@ class CommandGuardTests(unittest.TestCase):
         self.assert_denied("git restore --staged --worktree foo")
         self.assert_denied("git restore foo")
 
+
+    def test_commands_behind_shell_syntax_are_checked(self):
+        for cmd in (
+            "(rm -rf x)", "{ rm -rf x; }", "x=$(rm -rf y)", "`rm -rf y`", "if true; then rm -rf x; fi",
+            "for d in a b; do rm -rf $d; done", "! rm -rf x", "f() { rm -rf x; }",
+        ):
+            self.assert_denied(cmd, "recursive `rm`")
+        self.assert_denied("(git push -f origin main)")
+        self.assert_allowed("for f in a b; do rm $f; done")
+        self.assert_allowed("(cd /x && git status)")
+
+    def test_commands_behind_wrappers_are_checked(self):
+        for cmd in (
+            "time rm -rf x", "nice -n 5 rm -rf x", "timeout -s KILL 5 rm -rf x", "env -u A rm -rf x",
+            "/usr/bin/env -i rm -rf x", "ls | xargs -n 1 rm -rf", "find . -name a -exec rm -rf {} +", 'eval "rm -rf x"',
+            "nohup nice rm -rf x",
+        ):
+            self.assert_denied(cmd, "recursive `rm`")
+        self.assert_denied("timeout 5 bash -c 'git push'")
+        self.assert_allowed("ls | xargs grep -l foo")
+        self.assert_allowed("timeout 60 python3 -m unittest")
+        self.assert_allowed("find . -name a -exec grep -l b {} +")
+
+    def test_heredoc_body_is_data_unless_a_shell_reads_it(self):
+        self.assert_allowed("cat > a.sh <<'E'\nsudo apt install x\nE")
+        self.assert_allowed("cat > a.md <<E\nrm -rf build\nE\ngit status")
+        self.assert_allowed("python3 - <<'E'\nx = \"it's\"\ngit push\nE")
+        self.assert_denied("cat > a.md <<E\nx\nE\nrm -rf build", "recursive `rm`")
+        self.assert_denied("cat <<A <<B\nx\nA\ny\nB\nrm -rf build", "recursive `rm`")
+        self.assert_denied("cat <<E; rm -rf build\nx\nE", "recursive `rm`")
+        self.assert_denied("bash <<E\nrm -rf x\nE", "recursive `rm`")
+        self.assert_denied("cat <<E | bash\nrm -rf x\nE", "recursive `rm`")
+        self.assert_denied("echo $((1 << 4))\nrm -rf x", "recursive `rm`")
+        self.assert_denied("cat <<< EOF\nrm -rf x\nEOF", "recursive `rm`")
+
+    def test_history_rewrites_and_overwrites_are_denied(self):
+        for cmd in (
+            "git pull --rebase", "git pull -r origin main", "git switch -C main",
+            "git switch -f main", "git switch --discard-changes main", "git switch --di main", "git branch -f main HEAD~3",
+            "git branch -M main", "git update-ref refs/heads/main HEAD~2", "git filter-branch --all",
+            "git worktree remove -f a", "git restore --staged --work a", "git push origin refs/heads/feat/x",
+        ):
+            self.assert_denied(cmd)
+        for cmd in (
+            "git pull", "git pull --rebase=false", "git switch --detach main", "git switch -c feat/x", "git restore -S a",
+            "git worktree remove a", "git branch feat/x", "git push origin refs/heads/main",
+        ):
+            self.assert_allowed(cmd)
+
+    def test_amending_a_commit_is_denied(self):
+        for cmd in (
+            "git commit --amend", "git commit --amend --no-edit", "git -C /repo commit -q --amend -m 'fix(hooks): add x'",
+            "git commit --am --no-edit", "git revert --no-edit abc && git commit --amend -m 'fix(sit): keep x'",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_denied(cmd, "Never amend")
+        self.assert_allowed("git commit -m 'docs(rules): forbid --amend'")
+        self.assert_allowed("git commit -a --allow-empty -m 'fix(hooks): add x'")
+        self.assert_allowed("git revert --no-commit abc")
+
+    def test_quotes_inside_a_heredoc_message_stay_in_the_message(self):
+        def commit(options, subject):
+            return "git commit %s-m \"$(cat <<'EOF'\n%s\nEOF\n)\"" % (options, subject)
+
+        self.assert_denied(commit("--amend ", "fix(ui): say \"can't parse\" on error"), "Never amend")
+        self.assert_denied(commit("", "fix(ui): say \"can't parse\" on every single odd error"), "limit 50")
+        self.assert_allowed(commit("", 'fix(hooks): block "git commit --amend --no-edit"'))
+        self.assert_allowed(commit("", "fix(ui): say \"can't parse\" on error"))
+        self.assert_allowed(commit("", 'fix(ui): match \\"a\\" and \\\\n'))
+        self.assert_denied(commit("", "fix(ui): say \\\"can't parse\\\" on every single odd error"), "limit 50")
+        self.assert_denied("bash -c \"$(cat <<'EOF'\necho \"it's\"; rm -rf \"a b\"\nEOF\n)\"", "recursive `rm`")
+
+    def test_amend_in_an_unreadable_command_is_denied(self):
+        self.assert_denied("git commit --amend # it's", "Never amend")
+        self.assert_denied("cd /repo && git commit -q --am --no-edit # it's", "Never amend")
+        self.assert_allowed("git commit -a # it's")
+
+    def test_substitution_keeps_the_outer_command_whole(self):
+        for cmd in (
+            "git push -u origin $(git branch --show-current)", 'git push origin "$(git branch --show-current)"',
+            "git push origin `git branch --show-current`", "git push origin $BRANCH",
+        ):
+            self.assert_denied(cmd, "literal name")
+        self.assert_denied("git reset $(git rev-parse X) --hard", "`git reset --hard`")
+        self.assert_denied('x="$(rm -rf y)"', "recursive `rm`")
+        self.assert_denied('git commit -m "$(rm -rf y)"', "recursive `rm`")
+        self.assert_allowed('git -C "$(git rev-parse --show-toplevel)" status')
+        self.assert_allowed("echo $(git log -1) `date`")
+
+    def test_only_the_wrapped_command_is_checked(self):
+        for cmd in (
+            "rg -l foo | xargs grep -n sudo", "time grep -rn sudo shared/", "command -v sudo",
+            "find . -name '*.pyc' -exec rm {} \\; -print", "xargs -I {} grep rm {}",
+        ):
+            self.assert_allowed(cmd)
+        self.assert_denied("timeout 60 mkfs.ext4 /dev/sdb1", "mkfs")
+        self.assert_denied("ls | xargs -I {} rm -rf {}", "recursive `rm`")
+        self.assert_denied("find . -exec grep -q a {} \\; -exec rm -rf {} +", "recursive `rm`")
+
+    def test_quoted_heredoc_delimiter_with_punctuation(self):
+        self.assert_denied("cat > f <<'END-X'\na\nEND-X\nrm -rf build", "recursive `rm`")
+        self.assert_allowed("cat > f <<'END-X'\nrm -rf build\nEND-X")
+
+    def test_restore_of_the_index_takes_other_options(self):
+        self.assert_allowed("git restore --staged --source=HEAD~1 f")
+        self.assert_allowed("git restore -S -s HEAD~1 f")
+        self.assert_denied("git restore -SW f")
+
+    def test_heredoc_read_by_a_remote_or_container_shell_is_checked(self):
+        for cmd in (
+            "ssh host <<'EOF'\nsudo ls\nEOF", "ssh host 'bash -s' <<'EOF'\nrm -rf x\nEOF",
+            "sshpass -e ssh host 'bash -s' <<'EOF'\nsudo ls\nEOF", "sshpass -p x ssh host <<'EOF'\nsudo ls\nEOF",
+            "bash -c \"$(cat <<'EOF'\nls\nEOF\n); rm -rf y\"",
+            "docker exec -i c bash <<'EOF'\nrm -rf x\nEOF", "cat <<'EOF' | ssh host\nrm -rf x\nEOF",
+            "bash -c \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"", "eval \"$(cat <<'EOF'\nrm -rf x\nEOF\n)\"",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_denied(cmd)
+        self.assert_allowed("docker exec -i c tee a.md <<'EOF'\nrm -rf x\nEOF")
+
+    def test_shell_outside_the_heredoc_pipeline_does_not_read_it(self):
+        for cmd in (
+            "bash a.sh && git commit -m \"$(cat <<'EOF'\nfix(a): b\n\ngit push with a refspec is denied\nEOF\n)\"",
+            "bash a.sh; cat > a.md <<'EOF'\nrm -rf x\nEOF", "cat > a.md <<'EOF' && bash a.sh\nrm -rf x\nEOF",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(cmd)
+        self.assert_denied("cat > a.md <<'A' && bash <<'B'\ntext\nA\nrm -rf x\nB", "recursive `rm`")
+
+    def test_continued_lines_are_one_command(self):
+        self.assert_denied("cd build && \\\n  rm -rf x", "recursive `rm`")
+        self.assert_denied("git add a && \\\n  git push --force origin main", "--force")
+        self.assert_allowed("git push \\\n  origin main")
+
+    def test_push_ignores_redirections(self):
+        for tail in ("2>&1 | tail -3", "> /dev/null", ">/dev/null 2>&1", "2> $LOG", "&> a.log"):
+            self.assert_allowed("git push origin main " + tail)
+        self.assert_denied("git push origin feat/x 2>&1", "feature branch")
+        self.assert_denied("git push origin 2>&1", "one branch")
+
+    def test_combined_wrapper_options(self):
+        self.assert_denied("find . -name b -print0 | xargs -0I {} rm -rf {}", "recursive `rm`")
+        self.assert_denied("xargs -0n 1 rm -rf", "recursive `rm`")
+        self.assert_denied("xargs -n1 rm -rf", "recursive `rm`")
+
+    def test_very_deep_nesting_is_denied(self):
+        for cmd in ("(" * 3000, "eval " * 1000):
+            self.assert_denied(cmd, "nested too deeply")
+        self.assert_allowed("eval " * 40 + "ls")
 
     def test_agy_camel_case_command_line(self):
         payload = {

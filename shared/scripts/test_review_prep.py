@@ -33,6 +33,56 @@ class ReviewPrepTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.repo, ignore_errors=True)
 
+    def static_errors_of(self, path, text):
+        with open(os.path.join(self.repo, path), "w", encoding="utf-8") as f:
+            f.write(text)
+        return rp.collect(self.repo)["static_errors"]
+
+    def test_every_way_to_skip_a_test_is_an_error(self):
+        for line in (
+            "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark" + ".skipif(True)", "self.skip" + "Test('x')",
+            "raise unittest.Skip" + "Test('x')", "pytest." + "skip('x')",
+            "@skip" + "If(True, 'x')", "@expected" + "Failure", "TEST(A, DISABLED" + "_Foo) {", "GTEST" + "_SKIP();",
+            "pytestmark = pytest.mark" + ".skip(reason='x')", "pytest.param(1, marks=pytest.mark" + ".xfail)",
+            "pytest.importor" + "skip('cv2')", "raise Skip" + "Test",
+        ):
+            with self.subTest(line=line):
+                errors = self.static_errors_of("tests/test_new.py", "assert True\n# x\n" + line + "\n")
+                self.assertTrue(any("added test skip/sleep" in e for e in errors), errors)
+
+    def test_conflict_marker_is_an_error_in_any_file(self):
+        self.assertTrue(any("conflict marker" in e for e in self.static_errors_of("a.cpp", "<<<<<<< HEAD\nint a;\n")))
+        self.assertEqual(self.static_errors_of("a.cpp", "std::cout << a;\n"), [])
+
+    def test_python_38_breakers_are_errors(self):
+        for text in (
+            "def f(x: list[int]):\n    pass\n", "def f() -> dict[str, int]:\n    pass\n", "def f(*a: list[int]):\n    pass\n",
+            "x: list[int] = []\n", "class A:\n    x: dict[str, int]\n",
+            "def f():\n    class A:\n        x: list[int]\n",
+        ):
+            self.assertTrue(any("builtin generic" in e for e in self.static_errors_of("b.py", text)), text)
+        match = "match x:\n    case 1:\n        pass\n"
+        self.assertTrue(any("match statement" in e for e in self.static_errors_of("b.py", match)))
+        self.assertTrue(any("PEP 604" in e for e in self.static_errors_of("b.py", "class A:\n    x: int | None\n")))
+        self.assertEqual(self.static_errors_of("b.py", "def f():\n    x: list[int] = []\n"), [])
+        future = "from __future__ import annotations\n\n\ndef f(x: list[int]):\n    pass\n"
+        self.assertEqual(self.static_errors_of("b.py", future), [])
+
+    def test_files_in_a_new_folder_are_checked(self):
+        os.makedirs(os.path.join(self.repo, "pkg"))
+        errors = self.static_errors_of("pkg/new.py", "def f(:\n")
+        self.assertTrue(any("syntax error" in e for e in errors), errors)
+
+    def test_locks_threads_and_shell_calls_need_a_reviewer(self):
+        for path, line in (
+            ("a.cpp", "std::shared_mutex m;"), ("a.cpp", "std::scoped_lock l(m);"), ("a.cpp", "std::condition_variable c;"),
+            ("b.py", "threading.Thread(target=f)"), ("b.py", "os.system('ls')"),
+        ):
+            with self.subTest(line=line):
+                self.static_errors_of(path, line + "\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "DIFF_REVIEWER")
+                os.remove(os.path.join(self.repo, path))
+
     def test_small_clean_code_change_gets_self_tier(self):
         with open(os.path.join(self.repo, "app.py"), "w", encoding="utf-8") as f:
             f.write("x = 2\n")
@@ -56,6 +106,36 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(info["what_can_break_modified"], [])
         self.assertEqual(len(info["static_warnings"]), 1)
         self.assertIn("leverage", info["static_warnings"][0])
+
+    def test_agent_rule_text_gets_self_tier(self):
+        for path in (
+            "CLAUDE.md", "ws/AGENTS.md", "guides/CODING_RULES.md", "shared/skills/feature/SKILL.md",
+            "shared/skills/feature/references/steps.md", "claude/agents/Explore.md", "agy/rules/routing.md",
+        ):
+            with self.subTest(path=path):
+                full = os.path.join(self.repo, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                self.static_errors_of(path, "- Never do X.\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "SELF")
+                os.remove(full)
+
+    def test_plain_docs_keep_skip_tier(self):
+        for path in ("docs/agents.txt", "docs/skills.md", "guides/ENGINEERING_GUIDE_CPP.md"):
+            with self.subTest(path=path):
+                full = os.path.join(self.repo, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                self.static_errors_of(path, "Some text.\n")
+                self.assertEqual(rp.collect(self.repo)["review_tier"], "SKIP")
+                os.remove(full)
+
+    def test_renaming_agent_rules_to_a_plain_doc_gets_self_tier(self):
+        with open(os.path.join(self.repo, "CLAUDE.md"), "w", encoding="utf-8") as f:
+            f.write("".join("- Rule %d.\n" % i for i in range(12)))
+        git(self.repo, "add", "CLAUDE.md")
+        git(self.repo, "commit", "-m", "docs: add rules")
+        git(self.repo, "switch", "-c", "docs/retire-rules")
+        git(self.repo, "mv", "CLAUDE.md", "old_notes.md")
+        self.assertEqual(rp.collect(self.repo, base="feat/demo")["review_tier"], "SELF")
 
     def test_detects_modified_existing_test_and_hazard_section(self):
         with open(os.path.join(self.repo, "tests", "test_app.py"), "w", encoding="utf-8") as f:
