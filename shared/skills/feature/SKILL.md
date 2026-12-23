@@ -58,8 +58,8 @@ Work directly in one session from branch to merge; stop only for what needs the 
 4. A test that passes on re-run is flaky, not green. No retries, sleeps or skips: find the cause (clock, ordering,
    shared state) or report it with the evidence. The user decides on deleting it.
 5. Tests that can't run here (a missing package, no build) are not green. Search them for the names the change
-   touches, directly or through a caller. None: carry on, and name them in the report. Any: leave the branch unmerged
-   and give the user the command that runs them.
+   touches, directly or through a caller. None: they don't block the merge; name them in the report. Any: leave the
+   branch unmerged and give the user the command that runs them.
 6. Run the full gate yourself; if an opt-in worker implemented the change, its quick-check "all green" is not
    evidence.
 7. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
