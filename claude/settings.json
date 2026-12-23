@@ -6,11 +6,12 @@
       "Bash(git -C * push)",
       "Bash(git -C * push *)",
       "Bash(git -c * push *)",
+      "Bash(git --* push *)",
       "Bash(ssh *)",
       "Bash(sshpass *)",
       "Bash(scp *)",
       "Bash(sftp *)",
-      "Bash(rsync *@*)"
+      "Bash(rsync *)"
     ],
     "deny": [
       "Bash(sudo *)"

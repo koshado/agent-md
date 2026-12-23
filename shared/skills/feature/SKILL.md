@@ -11,17 +11,17 @@ description: >
 One session does the whole change. Stop only for what needs the user.
 
 **Tiny fix:** about 100 changed lines of code or fewer (tests and docs don't count), and no interface, schema, default,
-threading, vehicle motion or existing test touched. Branch, fix, run the tests that cover it, commit, merge back, and
-report in two or three lines. Skip the rest of this file.
+threading, vehicle motion or existing test touched. Do the `git status` check and branch as in section 1, fix, run the
+tests that cover it, commit, merge back as in section 5, and report in two or three lines. Skip the other sections.
 
 ## 1. Start
 - Write down what counts as done, each point observable. For a bug, reproduce it first, with a test that fails before
   the fix if this PC can run one. For a port or refactor, record the old output so you can compare it.
 - `git -C <repo> status` first. If the checkout holds changes you didn't make, or another session works in that repo,
   use a worktree; otherwise `git -C <repo> switch -c <type>/<topic>`.
-- Worktree: `git -C <repo> worktree add -b <type>/<topic> <ws>/worktrees/<topic>/src/<repo> <base>`. Build it with
-  `bx_gate.py <pkg> --worktree <ws>/worktrees/<topic>`. Change `bxmw` and `bxschema` only in the main checkout, because
-  every package builds against that copy.
+- Worktree: `git -C <repo> worktree add -b <type>/<topic> <ws>/worktrees/<topic>/src/<repo> <base>`. Work there and add
+  `--worktree <ws>/worktrees/<topic>` to every `bx_gate.py` call below; without it the gate checks the main checkout.
+  Change `bxmw` and `bxschema` only in the main checkout, because every package builds against that copy.
 
 ## 2. Change
 - Commit each logical unit once its own tests pass (zmq_ws: `bx_gate.py <pkg> --quick`).
@@ -50,8 +50,12 @@ report in two or three lines. Skip the rest of this file.
   Tiny fixes need no line. When a bug turns up after merge, add `date | repo | escaped: <bug> | <what missed it>`.
 
 ## 5. Merge back
-- `git -C <repo> switch <base>`, `merge --no-ff <type>/<topic>`, `branch -d <type>/<topic>`, and `worktree remove` if
-  you made one. Check again only if the base moved in code this change builds or tests.
+- In the main checkout: `git -C <repo> switch <base>`, `merge --no-ff <type>/<topic>`, `branch -d <type>/<topic>`.
+- From a worktree, don't switch the main checkout's branch:
+  - Main checkout on another branch: inside the worktree, `switch <base>`, merge and `branch -d`; then `worktree remove`.
+  - Main checkout on the base and clean: merge there, `worktree remove`, then `branch -d`.
+  - Main checkout on the base with changes that aren't yours: leave the branch unmerged and say so.
+- Check again only if the base moved in code this change builds or tests.
 - Resolve a conflict when both sides' intent is clear; otherwise `git merge --abort` and ask.
 - Leave the branch unmerged when it needs the user: a decision, a check only they can judge, an existing test that would
   have to change, or a second review that still finds a serious bug.
@@ -62,6 +66,8 @@ report in two or three lines. Skip the rest of this file.
 1. Before editing, write the interface change, the repos in order (provider first) and the merge order in `actions/`.
 2. Change the provider first and keep the old interface working until every user of it has moved. If it can't stay, ask
    before breaking it.
-3. Build and test each repo that uses it against your changed copy. Nothing else builds while `build/bxmw` changes.
-4. Run one offline replay through the producer and its consumers, or give the user the commands.
+3. Build and test each repo that uses it. Packages compile against the main `bxmw` build, so nothing else builds while
+   that changes.
+4. Run the changed producer's build and its consumers' builds together on one offline replay, or give the user the
+   commands. Compiling alone doesn't show that they agree on topics, names or values.
 5. Review all the diffs together, looking for places where the repos disagree. Merge and push in the written order.

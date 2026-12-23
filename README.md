@@ -17,8 +17,8 @@ symlink at the path it expects.
 Read by path, not linked: `guides/CODING_RULES.md` (coding rules from past mistakes) and `shared/scripts/bx_gate.py`
 (build and test a `zmq_ws` package).
 
-`claude/settings.json` makes every push and every connection to another machine ask first, denies `sudo`, and tells auto
-mode that vehicles are sensitive. The rules match command text, so a script that pushes or connects isn't caught.
+`claude/settings.json` makes pushes, `ssh`, `scp`, `sftp` and `rsync` ask first, denies `sudo`, and tells auto mode that
+vehicles are sensitive. The rules match command text, so a script or `bash -c '…'` that pushes or connects isn't caught.
 
 Hook setup in `~/.claude/settings.json`, under both `UserPromptSubmit` and `Stop`:
 `[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'`

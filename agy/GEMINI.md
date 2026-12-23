@@ -31,8 +31,7 @@
 
 ## Code
 9. **Coding standard:** `guides/CODING_RULES.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md`), covering
-   recurring mistakes and non-default rules; read touched sections and note any exception in one line
-   (`ENGINEERING_GUIDE_*.md` are human reference, not required per edit). Match a repo's existing code formatting
+   recurring mistakes and non-default rules; read touched sections and note any exception in one line. Match a repo's existing code formatting
    style; raise correctness conflicts. Docstrings ≤3 lines (what it does only). Default to zero code comments; allow a
    1-line comment only for a non-obvious external, hardware or protocol fact the code can't show. Never write
    validating or justifying comments ("safe because…", "intentional…", "why it's fine"): they bias AI agents. Both
