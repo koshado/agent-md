@@ -10,9 +10,9 @@ description: >
 
 One session does the whole change. Stop only for what needs the user.
 
-**Tiny fix:** about 50 changed lines or fewer, and no interface, schema, default, threading, vehicle motion or existing
-test touched. Branch, fix, run the tests that cover it, commit, merge back, and report in two or three lines. Skip the
-rest of this file.
+**Tiny fix:** about 100 changed lines of code or fewer (tests and docs don't count), and no interface, schema, default,
+threading, vehicle motion or existing test touched. Branch, fix, run the tests that cover it, commit, merge back, and
+report in two or three lines. Skip the rest of this file.
 
 ## 1. Start
 - Write down what counts as done, each point observable. For a bug, reproduce it first, with a test that fails before
