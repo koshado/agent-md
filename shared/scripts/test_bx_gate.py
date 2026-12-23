@@ -199,6 +199,19 @@ class BxGateTests(unittest.TestCase):
         test_step = [s for s in steps if s["name"] == "unit_test_demo"][0]
         self.assertTrue(test_step["output"][0].startswith("WARN: binary older"))
 
+    def main_files(self):
+        """Every file under the main workspace's build and src, with its content and time."""
+        found = {}
+        for top in ("build", "src"):
+            for folder, _, names in os.walk(os.path.join(self.ws, top)):
+                if ".git" in folder.split(os.sep):
+                    continue
+                for name in names:
+                    path = os.path.join(folder, name)
+                    with open(path, "rb") as f:
+                        found[path] = (f.read(), os.stat(path).st_mtime_ns)
+        return found
+
     def make_worktree(self):
         root = os.path.join(self.ws, "worktrees", "topic")
         os.makedirs(os.path.join(root, "src"))
@@ -228,8 +241,7 @@ chmod +x "$4/unit_test_demo"
 
     def test_worktree_builds_in_its_own_folder_against_main_bxmw(self):
         root, log = self.make_worktree()
-        main_exe = os.path.join(self.ws, "build", "demo_pkg", "unit_test_demo")
-        before = os.stat(main_exe).st_mtime_ns
+        before = self.main_files()
         steps = bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
         self.assertEqual([s["name"] for s in steps], ["configure", "syntax", "build-all", "unit_test_demo", "py:tests"])
         self.assertTrue(all(s["returncode"] == 0 for s in steps), steps)
@@ -237,7 +249,51 @@ chmod +x "$4/unit_test_demo"
         self.assertEqual(os.path.realpath(os.path.join(root, "build", "bxmw")), os.path.join(self.ws, "build", "bxmw"))
         self.assertFalse(os.path.islink(os.path.join(root, "build", "demo_pkg")))
         self.assertIn("-B " + os.path.join(root, "build", "demo_pkg"), " ".join(self.cmake_args(log)))
-        self.assertEqual(os.stat(main_exe).st_mtime_ns, before)
+        self.assertEqual(self.main_files(), before)
+
+    def test_worktree_second_package_leaves_the_main_build_alone(self):
+        root, _ = self.make_worktree()
+        shutil.copytree(self.repo, os.path.join(self.ws, "src", "other_pkg"))
+        main_build = os.path.join(self.ws, "build", "other_pkg")
+        shutil.copytree(os.path.join(self.ws, "build", "demo_pkg"), main_build)
+        os.makedirs(os.path.join(main_build, "config"))
+        for name in ("Makefile", "config/alpha.yaml"):
+            with open(os.path.join(main_build, name), "w", encoding="utf-8") as f:
+                f.write("main\n")
+        other = os.path.join(root, "src", "other_pkg")
+        git(os.path.join(self.ws, "src", "other_pkg"), "worktree", "prune")
+        git(os.path.join(self.ws, "src", "other_pkg"), "worktree", "add", "-b", "feat/other", other)
+        os.makedirs(os.path.join(other, "config"))
+        with open(os.path.join(other, "config", "alpha.yaml"), "w", encoding="utf-8") as f:
+            f.write("mine\n")
+        before = self.main_files()
+        bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
+        steps = bg.run_gate("other_pkg", self.ws, worktree=root, proc_root=None)
+        self.assertEqual([s["name"] for s in steps][:3], ["configure", "syntax", "build-all"])
+        self.assertTrue(all(s["returncode"] == 0 for s in steps), steps)
+        self.assertEqual(self.main_files(), before)
+
+    def test_worktree_refuses_a_build_folder_linked_to_the_main_one(self):
+        root, _ = self.make_worktree()
+        os.makedirs(os.path.join(root, "build"))
+        os.symlink(os.path.join(self.ws, "build", "demo_pkg"), os.path.join(root, "build", "demo_pkg"))
+        before = self.main_files()
+        with self.assertRaises(RuntimeError):
+            bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
+        self.assertEqual(self.main_files(), before)
+
+    def test_workspace_is_found_from_inside_a_task_folder(self):
+        root, _ = self.make_worktree()
+        bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
+        for folder in (os.path.join(root, "src", "demo_pkg"), os.path.join(root, "build", "demo_pkg")):
+            self.assertEqual(bg.resolve_workspace(None, cwd=folder), self.ws)
+
+    def test_worktree_formats_its_own_copy(self):
+        root, _ = self.make_worktree()
+        write_exec(os.path.join(self.ws, "build", "bxmw", "fake_fmt"), '#!/bin/sh\necho "formatted in $PWD"\n')
+        steps = bg.run_gate("demo_pkg", self.ws, worktree=root, do_format=True, proc_root=None)
+        self.assertEqual([s["name"] for s in steps][:3], ["configure", "format", "syntax"])
+        self.assertEqual(steps[1]["output"], ["formatted in " + os.path.join(root, "src")])
 
     def test_worktree_quick_reuses_configuration_and_refreshes_config(self):
         root, log = self.make_worktree()
@@ -254,6 +310,14 @@ chmod +x "$4/unit_test_demo"
         os.makedirs(os.path.join(root, "src", "bxmw"))
         with self.assertRaises(RuntimeError):
             bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
+
+    def test_worktree_refuses_bxmw_after_another_package_linked_it(self):
+        root, _ = self.make_worktree()
+        bg.run_gate("demo_pkg", self.ws, worktree=root, proc_root=None)
+        before = self.main_files()
+        with self.assertRaises(RuntimeError):
+            bg.run_gate("bxmw", self.ws, worktree=root, proc_root=None)
+        self.assertEqual(self.main_files(), before)
 
     def test_extra_test_command_failure_fails_the_run(self):
         steps = bg.run_gate("demo_pkg", self.ws, do_build=False, extra_test_cmds=["echo bad; exit 3"], proc_root=None)

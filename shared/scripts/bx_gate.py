@@ -95,10 +95,10 @@ def bx_env(base_env=None):
     return env
 
 
-def run_bx_alias(ws, alias_cmd, env=None):
-    """Run a sanctioned bx* alias inside bash after sourcing <ws>/build/setup.sh."""
+def run_bx_alias(ws, alias_cmd, env=None, src_dir=None):
+    """Run a sanctioned bx* alias inside bash after sourcing <ws>/build/setup.sh, from `src_dir` (default <ws>/src)."""
     setup_sh = os.path.join(ws, "build", "setup.sh")
-    src_dir = os.path.join(ws, "src")
+    src_dir = src_dir or os.path.join(ws, "src")
     script = "shopt -s expand_aliases\nsource %s\ncd %s\n%s\n" % (
         shlex.quote(setup_sh),
         shlex.quote(src_dir),
@@ -220,20 +220,19 @@ def prepare_worktree(main_ws, root, pkg):
     """Set up a task folder `root` (holding src/<pkg> as a git worktree) to build against the main workspace's packages.
     Returns the configure step, or None when the package is already configured."""
     repo = resolve_repo(root, pkg)
-    build_root = os.path.join(root, "build")
-    build_dir = os.path.join(build_root, pkg)
+    build_dir = os.path.join(root, "build", pkg)
     for name in SHARED_SOURCES:
         link = os.path.join(root, "src", name)
-        if os.path.isdir(link) and not os.path.islink(link):
+        if name == pkg or (os.path.isdir(link) and not os.path.islink(link)):
             raise RuntimeError("%s must be changed in the main checkout: every package builds against that copy." % name)
         if not os.path.lexists(link):
             os.symlink(os.path.join(main_ws, "src", name), link)
+    if os.path.islink(build_dir) or os.path.islink(repo):
+        raise RuntimeError("%s and %s must be real folders of the task folder, not links." % (repo, build_dir))
     os.makedirs(build_dir, exist_ok=True)
-    built = [d for d in sorted(os.listdir(os.path.join(main_ws, "build"))) if d != pkg]
-    for name in built:
-        link = os.path.join(build_root, name)
-        if not os.path.lexists(link):
-            os.symlink(os.path.join(main_ws, "build", name), link)
+    bxmw_build = os.path.join(root, "build", "bxmw")
+    if not os.path.lexists(bxmw_build):
+        os.symlink(os.path.join(main_ws, "build", "bxmw"), bxmw_build)
     for name in ("config", "launch"):
         src = os.path.join(repo, name)
         if os.path.isdir(src):
@@ -242,7 +241,8 @@ def prepare_worktree(main_ws, root, pkg):
             shutil.copytree(src, dst)
     if os.path.isfile(os.path.join(build_dir, "Makefile")):
         return None
-    prefixes = [os.path.join(main_ws, "build", d) for d in built if os.path.isdir(os.path.join(main_ws, "build", d))]
+    main_build = os.path.join(main_ws, "build")
+    prefixes = [os.path.join(main_build, d) for d in sorted(os.listdir(main_build)) if d != pkg and os.path.isdir(os.path.join(main_build, d))]
     cmd = [
         cmake_command(os.path.join(main_ws, "build", pkg)), "-S", repo, "-B", build_dir,
         "-DCMAKE_INSTALL_PREFIX=" + build_dir, "-DCMAKE_PREFIX_PATH=" + ";".join(prefixes),
@@ -354,19 +354,19 @@ def run_gate(
             pids = ", ".join("%d (%s)" % (p, c) for p, c in running)
             raise RuntimeError("Another bxtool_build is running (%s); wait before building to protect build/bxmw." % pids)
 
-    if do_format:
-        rc, out, dt = run_bx_alias(ws, "bxclangformat %s" % shlex.quote(pkg))
-        lines = [l for l in out.splitlines() if l.strip()]
-        steps.append({"name": "format", "returncode": rc, "elapsed_s": dt, "output": lines[-3:] if rc == 0 else lines[-20:]})
-        if rc != 0:
-            return steps
-
     if worktree:
         configured = prepare_worktree(main_ws, ws, pkg)
         if configured is not None:
             steps.append(configured)
             if configured["returncode"] != 0:
                 return steps
+
+    if do_format:
+        rc, out, dt = run_bx_alias(main_ws, "bxclangformat %s" % shlex.quote(pkg), src_dir=os.path.join(ws, "src"))
+        lines = [l for l in out.splitlines() if l.strip()]
+        steps.append({"name": "format", "returncode": rc, "elapsed_s": dt, "output": lines[-3:] if rc == 0 else lines[-20:]})
+        if rc != 0:
+            return steps
 
     # bxbuild runs the critical check before compiling every package but bxmw; quick leaves it to the full gate.
     syn = None if (quick or (do_build and pkg != "bxmw")) else run_syntax_check(ws, pkg)
@@ -458,6 +458,8 @@ def main():
         parser.error("--worktree builds; it can't be combined with --no-build")
 
     ws = resolve_workspace(args.ws)
+    if args.worktree and os.path.realpath(args.worktree) == os.path.realpath(ws):
+        parser.error("--worktree is a task folder with src/<pkg>, not the workspace itself")
     try:
         steps = run_gate(
             args.pkg,
