@@ -64,9 +64,9 @@ Work directly in one session from branch to merge; stop only for what needs the 
    evidence.
 7. Run `python3 <agent-md>/shared/scripts/review_prep.py <repo> [--base <base>] [--gate "<cmd>"] [--py-target 3.11]`.
    It runs the fast gate with compact output, enforces deterministic static checks (branch commit format, Python syntax
-   and 3.8 compat, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks `EXISTING_TESTS_MODIFIED`
-   and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER` (plus
-   `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
+   and 3.8 compat, conflict markers, debug leftovers, test skip/sleep additions, AI-slop words in docs), checks
+   `EXISTING_TESTS_MODIFIED` and `"What can break"` edits, and computes `REVIEW_TIER: SKIP | SELF | DIFF_REVIEWER`
+   (plus `REVIEW_EFFORT: medium | high` when `DIFF_REVIEWER` triggers). Fix every `STATIC_CHECKS` error before review or merge.
 8. Don't re-run a passing check unless the code it covers changed. No benchmarks or old/new comparisons beyond §5
    unless the user asks. For a hard-to-reproduce bug or a risky migration, check as much as needed.
 
@@ -86,7 +86,7 @@ Work directly in one session from branch to merge; stop only for what needs the 
     (`Neon (High)`). Give it only: the acceptance criteria, the constraints the change must keep (interfaces, schemas,
     patterns) when the plan set any, approved SPEC_CHANGE notes, `EXISTING_TESTS_MODIFIED`, the repo and base,
     `git -C <repo> diff <merge-base>` (committed and uncommitted work; inline when ≤400 lines, else a file path),
-    the untracked files from `git -C <repo> status --porcelain`,
+    the untracked files from `git -C <repo> status --porcelain --untracked-files=all`,
     the path(s) to the READMEs of touched packages (for their `"What can break"` sections), and rules from your memory
     the code must follow. Never your opinion of the code.
     No tool to start `diff-reviewer`: read the diff yourself, leave the branch unmerged, and say the review is open.

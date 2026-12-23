@@ -42,6 +42,7 @@ class ReviewPrepTests(unittest.TestCase):
         for line in (
             "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')", "@pytest.mark.skipif(True)", "self.skip" + "Test('x')",
             "raise unittest.Skip" + "Test('x')", "pytest." + "skip('x')",
+            "@skip" + "If(True, 'x')", "@expected" + "Failure",
         ):
             with self.subTest(line=line):
                 errors = self.static_errors_of("tests/test_new.py", "assert True\n# x\n" + line + "\n")
@@ -52,12 +53,22 @@ class ReviewPrepTests(unittest.TestCase):
         self.assertEqual(self.static_errors_of("a.cpp", "std::cout << a;\n"), [])
 
     def test_python_38_breakers_are_errors(self):
-        for text in ("def f(x: list[int]):\n    pass\n", "def f() -> dict[str, int]:\n    pass\n"):
+        for text in (
+            "def f(x: list[int]):\n    pass\n", "def f() -> dict[str, int]:\n    pass\n", "def f(*a: list[int]):\n    pass\n",
+            "x: list[int] = []\n", "class A:\n    x: dict[str, int]\n",
+        ):
             self.assertTrue(any("builtin generic" in e for e in self.static_errors_of("b.py", text)), text)
         match = "match x:\n    case 1:\n        pass\n"
         self.assertTrue(any("match statement" in e for e in self.static_errors_of("b.py", match)))
+        self.assertTrue(any("PEP 604" in e for e in self.static_errors_of("b.py", "class A:\n    x: int | None\n")))
+        self.assertEqual(self.static_errors_of("b.py", "def f():\n    x: list[int] = []\n"), [])
         future = "from __future__ import annotations\n\n\ndef f(x: list[int]):\n    pass\n"
         self.assertEqual(self.static_errors_of("b.py", future), [])
+
+    def test_files_in_a_new_folder_are_checked(self):
+        os.makedirs(os.path.join(self.repo, "pkg"))
+        errors = self.static_errors_of("pkg/new.py", "def f(:\n")
+        self.assertTrue(any("syntax error" in e for e in errors), errors)
 
     def test_locks_threads_and_shell_calls_need_a_reviewer(self):
         for path, line in (

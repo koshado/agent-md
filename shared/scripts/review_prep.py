@@ -46,7 +46,7 @@ DEBUG_LEFTOVER_RE = re.compile(
 )
 CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: |$)")
 TEST_WEAKEN_RE = re.compile(
-    r"^\s*@\s*(?:unittest\.skip(?:If|Unless)?|unittest\.expectedFailure|pytest\.mark\.skip(?:if)?|pytest\.mark\.xfail)\b|"
+    r"^\s*@\s*(?:(?:unittest\.)?(?:skip(?:If|Unless)?|expectedFailure)|pytest\.mark\.(?:skip(?:if)?|xfail))\b|"
     r"\b(?:skipTest|SkipTest|pytest\.skip|pytest\.xfail)\s*\(|"
     r"\b(?:DISABLED_|GTEST_SKIP)\b|"
     r"\b(?:time\.sleep|std::this_thread::sleep_for)\s*\("
@@ -204,6 +204,22 @@ def check_branch_commits(repo, merge_base):
     return errors
 
 
+def evaluated_annotations(tree):
+    """Yield the annotations Python evaluates: signatures, and module or class variables, but not function locals."""
+    functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    in_function = {id(n) for func in functions for n in ast.walk(func)}
+    for func in functions:
+        a = func.args
+        for arg in a.posonlyargs + a.args + [a.vararg] + a.kwonlyargs + [a.kwarg]:
+            if arg is not None and arg.annotation:
+                yield arg.annotation
+        if func.returns:
+            yield func.returns
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AnnAssign) and id(node) not in in_function:
+            yield node.annotation
+
+
 def check_python_file(repo, rel_path, py_target):
     """Check syntax and Python 3.8 compatibility on a changed .py file."""
     full = os.path.join(repo, rel_path)
@@ -235,26 +251,23 @@ def check_python_file(repo, rel_path, py_target):
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "zip":
             if any(kw.arg == "strict" for kw in node.keywords):
                 errors.append("%s:%d: zip(..., strict=) requires Python 3.10+" % (rel_path, node.lineno))
-        elif not has_future_ann and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            ann_nodes = [a.annotation for a in node.args.args + node.args.kwonlyargs if a.annotation]
-            if node.returns:
-                ann_nodes.append(node.returns)
-            for ann in ann_nodes:
-                if any(isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr) for sub in ast.walk(ann)):
-                    errors.append(
-                        "%s:%d: PEP 604 `|` annotation without `from __future__ import annotations` crashes on Python 3.8"
-                        % (rel_path, getattr(ann, "lineno", node.lineno))
-                    )
-                    break
-                if py_target < (3, 9) and any(
-                    isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in BUILTIN_GENERICS
-                    for sub in ast.walk(ann)
-                ):
-                    errors.append(
-                        "%s:%d: builtin generic annotation without `from __future__ import annotations` crashes on Python 3.8"
-                        % (rel_path, getattr(ann, "lineno", node.lineno))
-                    )
-                    break
+    if has_future_ann:
+        return errors
+    for ann in evaluated_annotations(tree):
+        parts = list(ast.walk(ann))
+        if any(isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr) for sub in parts):
+            kind = "PEP 604 `|`"
+        elif py_target < (3, 9) and any(
+            isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in BUILTIN_GENERICS
+            for sub in parts
+        ):
+            kind = "builtin generic"
+        else:
+            continue
+        errors.append(
+            "%s:%d: %s annotation without `from __future__ import annotations` crashes on Python 3.8"
+            % (rel_path, ann.lineno, kind)
+        )
     return errors
 
 
@@ -324,7 +337,7 @@ def collect(repo, base=None, py_target=(3, 8), gate_cmds=None):
         changed.append(entry_label)
         entry_labels.append(entry_label)
 
-    porcelain, _ = run_git(repo, "status", "--porcelain")
+    porcelain, _ = run_git(repo, "status", "--porcelain", "--untracked-files=all")
     untracked = [line[3:] for line in porcelain.splitlines() if line.startswith("?? ")]
 
     hazard_edits = what_can_break_touched(repo, merge_base, entries)
