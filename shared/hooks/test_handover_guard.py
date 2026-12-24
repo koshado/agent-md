@@ -258,6 +258,40 @@ class HandoverGuardTests(unittest.TestCase):
         p_fresh = self.make_log([stamped(299000, "2026-12-09T06:00:00.000Z")])
         self.assertEqual(hg.evaluate(dict(prompt, transcript_path=p_fresh), now=reply + 2 * 3600, state_dir=blocker), {})
 
+    def test_idle_big_session_blocks_every_job_notice_and_still_warns_the_user(self):
+        rec = claude_usage(1000, 299000)
+        rec["timestamp"] = "2026-12-09T06:00:00.000Z"
+        reply = hg.parse_epoch(rec["timestamp"])
+        p = self.make_log([rec])
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        notice = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"
+
+        def submit(prompt, hours, path=p, state_dir=state):
+            payload = {"hook_event_name": "UserPromptSubmit", "transcript_path": path, "prompt": prompt}
+            return hg.evaluate(payload, now=reply + hours * 3600, state_dir=state_dir)
+
+        for _ in range(2):
+            out = submit(notice, 2)
+            self.assertEqual(out["decision"], "block")
+            self.assertIn("background job", out["reason"])
+            self.assertIn("300K", out["reason"])
+        self.assertEqual(os.listdir(state), [])
+
+        self.assertIn("send the message again", submit("continue", 2)["reason"])
+        self.assertEqual(submit(notice, 2)["decision"], "block")
+        self.assertEqual(submit("continue", 2), {})
+
+        not_a_dir = os.path.join(state, "not-a-dir")
+        open(not_a_dir, "w").close()
+        self.assertEqual(submit(notice, 2, state_dir=not_a_dir)["decision"], "block")
+
+        small = claude_usage(1000, 140000)
+        small["timestamp"] = rec["timestamp"]
+        self.assertEqual(submit(notice, 0.8), {})
+        self.assertEqual(submit(notice, 2, path=self.make_log([small])), {})
+        self.assertEqual(submit(None, 0.8), {})
+
     def test_agy_idle_terminates_first_prompt_and_resend_passes(self):
         reply = agy_planner(5000, 295000)
         reply["created_at"] = "2026-12-09T06:00:00Z"
