@@ -37,6 +37,9 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - Handover: when `handover_guard.py` tells you to, or I signal a break, write `<ws>/src/md_files/handover/<session>.md`
   with only what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup,
   move its items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.
+- Long jobs: `handover_guard.py` keeps a session over 150K tokens asleep if a job ends after an hour idle. Before you
+  wait on such a job, write the next steps and what a finished run looks like in `actions/`. Then give me one message to
+  paste into a fresh session: the notes' absolute path, the process to wait for and the file that shows it finished.
 - Outputs go in the workspace (`<ws>/data/` or the repo), throwaways in the scratchpad. No artifact pages unless I ask.
 - Models for agents:
   - `Gemini Helium (Medium)`: `Explore` wide sweeps and read-only lookups (pass `"Gemini Helium (Medium)"` explicitly,
