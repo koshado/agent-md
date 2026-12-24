@@ -14,6 +14,7 @@ IDLE_TOKENS = 150000
 IDLE_SECONDS = 3600  # prompt-cache lifetime in this setup
 CACHE_WRITE_USD_PER_M = 8.0  # Opus 5.5 one-hour cache write, $/M tokens
 IDLE_STATE_DIR = os.path.join(tempfile.gettempdir(), "handover_guard")
+JOB_NOTICE_PREFIX = "<task-notification>"  # how Claude Code starts the prompt it sends when a background job ends
 CHUNK_SIZE = 262144
 HANDOVER_MARKER = "md_files/handover/"
 WRITE_TOOLS = ("Write", "Edit", "write_file", "edit_file")
@@ -170,10 +171,18 @@ def is_agy_user_turn(last_type, last_source):
     return last_type == "USER_INPUT" and last_source in (None, "USER_EXPLICIT")
 
 
-def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy):
-    """Block message for the first prompt after the cache expired on a big session; a re-send passes."""
+def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy, is_job_notice):
+    """Block message once the cache expired on a big session: a user's re-send passes, a job notice never does."""
     if tokens < IDLE_TOKENS or last_reply is None or now - last_reply < IDLE_SECONDS:
         return None
+    idle_hours, k = (now - last_reply) / 3600, tokens // 1000
+    cost = "" if is_agy else " (about $%.1f at API prices)" % (tokens * CACHE_WRITE_USD_PER_M / 1e6)
+    if is_job_notice:
+        return (
+            "Idle %.1f h at %dK tokens: a background job ended, but waking this session would re-send the whole "
+            "context%s. Start a fresh session from the notes in actions/ instead, or send a message to resume here."
+            % (idle_hours, k, cost)
+        )
     # Key on conversationId when present (survives AGY chunk rollover), else full path
     marker = os.path.join(state_dir, hashlib.sha1(marker_key.encode("utf-8")).hexdigest() + ".idle")
     stamp = repr(last_reply)
@@ -189,11 +198,10 @@ def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy):
             f.write(stamp)
     except OSError:
         return None  # without the marker a re-send could never pass
-    cost = "" if is_agy else " (about $%.1f at API prices)" % (tokens * CACHE_WRITE_USD_PER_M / 1e6)
     return (
         "Idle %.1f h at %dK tokens: the prompt cache has likely expired, so this message would re-send the whole "
         "context%s. Start a fresh session instead (from its handover file, if there is one), or send the message "
-        "again to resume here." % ((now - last_reply) / 3600, tokens // 1000, cost)
+        "again to resume here." % (idle_hours, k, cost)
     )
 
 
@@ -219,7 +227,9 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
     conv_id = payload.get("conversationId")
     marker_key = conv_id if isinstance(conv_id, str) and conv_id else path
     if event != "Stop" and agy_user_turn:
-        msg = idle_block(marker_key, tokens, last_reply, time.time() if now is None else now, state_dir, is_agy)
+        now = time.time() if now is None else now
+        is_job_notice = str(payload.get("prompt") or "").startswith(JOB_NOTICE_PREFIX)
+        msg = idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy, is_job_notice)
         if msg and is_agy:
             return {"injectSteps": [{"errorMessage": {"userMessage": msg}}], "terminationBehavior": "terminate"}
         if msg:
