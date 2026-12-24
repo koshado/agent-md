@@ -321,6 +321,83 @@ class HandoverGuardTests(unittest.TestCase):
         tool_step = self.make_log([reply, {"type": "GENERIC"}])
         self.assertEqual(hg.evaluate({"hookEventName": "PreInvocation", "transcriptPath": tool_step}, now=now, state_dir=state), {})
 
+    def test_agy_idle_blocks_every_job_notice_and_still_warns_the_user(self):
+        reply = agy_planner(5000, 295000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        reply_t = hg.parse_epoch(reply["created_at"])
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        task_msg = {
+            "type": "SYSTEM_MESSAGE",
+            "source": "SYSTEM",
+            "content": '<SYSTEM_MESSAGE>\n[Message] sender=conv-job/task-6 content=Task id "conv-job/task-6" finished',
+        }
+        err_msg = {"type": "ERROR_MESSAGE", "source": "SYSTEM_SDK", "content": ""}
+        user_msg = {"type": "USER_INPUT", "source": "USER_EXPLICIT"}
+
+        def invoke(records, hours, inv=0, state_dir=state):
+            payload = {
+                "hookEventName": "PreInvocation",
+                "conversationId": "conv-job",
+                "transcriptPath": self.make_log(records),
+                "invocationNum": inv,
+            }
+            return hg.evaluate(payload, now=reply_t + hours * 3600, state_dir=state_dir)
+
+        for records in ([reply, task_msg], [reply, task_msg, err_msg, task_msg], [reply, task_msg, task_msg]):
+            out = invoke(records, 2)
+            self.assertEqual(out["terminationBehavior"], "terminate")
+            msg = out["injectSteps"][0]["errorMessage"]["userMessage"]
+            self.assertIn("background job", msg)
+            self.assertIn("300K", msg)
+            self.assertNotIn("$", msg)
+        self.assertEqual(os.listdir(state), [])
+
+        first_user = invoke([reply, task_msg, err_msg, user_msg], 2)
+        self.assertEqual(first_user["terminationBehavior"], "terminate")
+        self.assertIn("send the message again", first_user["injectSteps"][0]["errorMessage"]["userMessage"])
+        self.assertEqual(invoke([reply, user_msg, err_msg, task_msg], 2)["terminationBehavior"], "terminate")
+        self.assertEqual(invoke([reply, user_msg, err_msg, user_msg], 2), {})
+
+        not_a_dir = os.path.join(state, "not-a-dir")
+        open(not_a_dir, "w").close()
+        self.assertEqual(invoke([reply, task_msg], 2, state_dir=not_a_dir)["terminationBehavior"], "terminate")
+
+        small = agy_planner(5000, 135000)
+        small["created_at"] = reply["created_at"]
+        big = agy_planner(5000, 445000)
+        big["created_at"] = reply["created_at"]
+        sdk_msg = {"type": "SYSTEM_MESSAGE", "source": "SYSTEM_SDK", "content": "injected"}
+        self.assertEqual(invoke([reply, task_msg], 0.8), {})
+        self.assertEqual(invoke([big, task_msg], 0.8), {})
+        self.assertEqual(invoke([small, task_msg], 2), {})
+        self.assertEqual(invoke([reply, task_msg], 2, inv=1), {})
+        self.assertEqual(invoke([reply, sdk_msg], 2), {})
+        self.assertEqual(invoke([task_msg], 2), {})
+
+    def test_agy_user_prompt_with_trailing_system_notice_is_user_turn(self):
+        reply = agy_planner(5000, 445000)
+        reply["created_at"] = "2026-12-09T06:00:00Z"
+        reply_t = hg.parse_epoch(reply["created_at"])
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        user_msg = {"type": "USER_INPUT", "source": "USER_EXPLICIT"}
+        restart_notice = {
+            "type": "SYSTEM_MESSAGE",
+            "source": "SYSTEM",
+            "content": "[Notice] All your subagents and background tasks have been stopped due to server restart.",
+        }
+        p = self.make_log([reply, user_msg, restart_notice])
+        payload = {"hookEventName": "PreInvocation", "conversationId": "conv-restart", "transcriptPath": p, "invocationNum": 0}
+
+        first = hg.evaluate(payload, now=reply_t + 2 * 3600, state_dir=state)
+        self.assertEqual(first["terminationBehavior"], "terminate")
+        self.assertIn("send the message again", first["injectSteps"][0]["errorMessage"]["userMessage"])
+
+        resend = hg.evaluate(payload, now=reply_t + 2 * 3600 + 20, state_dir=state)
+        self.assertNotIn("terminationBehavior", resend)
+        self.assertIn("450K", resend["injectSteps"][0]["systemMessage"]["systemMessage"])
+
     def test_zero_token_stand_in_reply_does_not_hide_session_size(self):
         stand_in = claude_usage(0, 0)
         stand_in["message"]["model"] = "<synthetic>"

@@ -132,10 +132,18 @@ def wrote_handover(obj):
     return False
 
 
+def is_agy_user_turn(last_type, last_source):
+    return last_type == "USER_INPUT" and last_source in (None, "USER_EXPLICIT")
+
+
+def is_agy_system_notice(last_type, last_source):
+    return last_type == "SYSTEM_MESSAGE" and last_source in (None, "SYSTEM")
+
+
 def inspect_transcript(path):
-    seen_last = False
-    last_type = None
-    last_source = None
+    tail_done = False
+    tail_sys = False
+    agy_turn = None
     tokens = None
     last_reply = None
     handed_over = False
@@ -147,10 +155,16 @@ def inspect_transcript(path):
                 continue
             if not isinstance(obj, dict):
                 continue
-            if not seen_last:
-                seen_last = True
-                last_type = obj.get("type")
-                last_source = obj.get("source")
+            if not tail_done:
+                t, src = obj.get("type"), obj.get("source")
+                if is_agy_system_notice(t, src):
+                    tail_sys = True
+                else:
+                    tail_done = True
+                    if is_agy_user_turn(t, src):
+                        agy_turn = "user"
+                    elif tail_sys:
+                        agy_turn = "job"
             tok = extract_tokens(obj)
             if tok is not None:
                 if tokens is None:
@@ -163,12 +177,10 @@ def inspect_transcript(path):
                 if tokens is not None:
                     break
     except OSError:
-        return 0, None, None, None, False
-    return tokens or 0, last_type, last_source, last_reply, handed_over
-
-
-def is_agy_user_turn(last_type, last_source):
-    return last_type == "USER_INPUT" and last_source in (None, "USER_EXPLICIT")
+        return 0, None, None, False
+    if not tail_done and tail_sys:
+        agy_turn = "job"
+    return tokens or 0, agy_turn, last_reply, handed_over
 
 
 def idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy, is_job_notice):
@@ -222,13 +234,17 @@ def evaluate(payload, now=None, state_dir=IDLE_STATE_DIR):
             return {}
     elif event != "UserPromptSubmit":
         return {}
-    tokens, last_type, last_source, last_reply, handed_over = inspect_transcript(path)
-    agy_user_turn = is_agy_user_turn(last_type, last_source) if is_agy else True
+    tokens, agy_turn, last_reply, handed_over = inspect_transcript(path)
+    agy_user_turn = (agy_turn == "user") if is_agy else True
+    is_job_notice = (
+        agy_turn == "job"
+        if is_agy
+        else str(payload.get("prompt") or "").startswith(JOB_NOTICE_PREFIX)
+    )
     conv_id = payload.get("conversationId")
     marker_key = conv_id if isinstance(conv_id, str) and conv_id else path
-    if event != "Stop" and agy_user_turn:
+    if event != "Stop" and (agy_user_turn or is_job_notice):
         now = time.time() if now is None else now
-        is_job_notice = str(payload.get("prompt") or "").startswith(JOB_NOTICE_PREFIX)
         msg = idle_block(marker_key, tokens, last_reply, now, state_dir, is_agy, is_job_notice)
         if msg and is_agy:
             return {"injectSteps": [{"errorMessage": {"userMessage": msg}}], "terminationBehavior": "terminate"}
