@@ -48,8 +48,8 @@ git rewrites, feature-branch pushes and AI attribution in commits, and asks (`fo
 
 ## Upkeep
 
-- Tests: `claude plugin test claude/mods/usage-guard`, and `python3 -m unittest discover -s <folder>` for `shared/hooks`, `shared/scripts`
-  and `agy/personal-workflow/hooks`.
+- Tests: `claude plugin test claude/mods/usage-guard`, and `python3 -m unittest discover -s <folder>` for `shared/hooks`,
+  `shared/scripts`, `shared/skills/no-ai-slop/scripts` and `agy/personal-workflow/hooks`.
 - After a new model, run `/doctor prompt-audit`. Add a rule only for a mistake that happened, and remove one that no
   longer changes what Claude does.
 - `review_log.md` (local, not in git) holds one line per reviewed change and one per bug found after merge.
