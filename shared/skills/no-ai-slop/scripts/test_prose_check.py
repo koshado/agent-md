@@ -77,6 +77,14 @@ class ReadTests(unittest.TestCase):
     def test_appendix_is_read(self):
         self.assertEqual(self.sentences("\\appendix\n\\chapter{More}\nHello there.\n"), ["Hello there."])
 
+    def test_appendix_after_the_references_is_read(self):
+        for references in ("\\bibliographystyle{plain}\n\\bibliography{refs}", "\\printbibliography[heading=none]",
+                           "\\begin{thebibliography}{9}\n\\bibitem{a} A. Author. A title.\n\\end{thebibliography}"):
+            text = ("\\begin{document}\nMain text.\n%s\n\\appendix\nMore text.\n\\end{document}\nNot read.\n"
+                    % references)
+            self.assertEqual(self.sentences(text), ["Main text.", "More text."])
+            self.assertEqual(self.blocks(text)[-1].sentences[-1].line, text[:text.index("More")].count("\n") + 1)
+
     def test_list_items_are_not_running_text(self):
         text = "Before it.\n\\begin{itemize}\n\\item One thing.\n\\item Another.\n\\end{itemize}\nAfter it.\n"
         self.assertEqual([b.kind for b in self.blocks(text)], ["text", "item", "item", "text"])
@@ -91,7 +99,23 @@ class ReadTests(unittest.TestCase):
         text = ("It is $x_i$ small. $h$ is high [@smith2019]. *Sparse* maps help. It costs $5 or $6.\n\n"
                 "$$\ne = a\n$$\n\n> One.\n> Two.\n")
         self.assertEqual(self.sentences(text, ".md"), ["It is Mth small.", "Mth is high.", "Sparse maps help.",
-                                                      "It costs $5 or $6.", "Mth", "One.", "Two."])
+                                                      "It costs $5 or $6.", "One.", "Two."])
+
+    def test_dollar_signs_in_inline_code_are_no_formula(self):
+        self.assertEqual(self.sentences("Set `$HOME` and run `$ROS_ROOT` now.", ".md"), ["Set Mac and run Mac now."])
+        self.assertEqual(self.sentences("Type `$$` first. Then $x$ and `$$` again.", ".md"),
+                         ["Type Mac first.", "Then Mth and Mac again."])
+
+    def test_wrapped_markdown_citations_and_links_count_as_lines(self):
+        for text in ("It works [@a;\n@b] well.\n\nThird here.", "See [the map](a.md\n'Title') now.\n\nThird here.",
+                     "See [the\nmap](a.md) now.\n\nThird here."):
+            self.assertEqual([s.line for b in self.blocks(text, ".md") for s in b.sentences], [1, 4])
+
+    def test_a_formula_or_code_alone_is_no_sentence(self):
+        text = "It is small.\n\n$$\ne = a\n$$\n\n`x.py`\n\nIt grows. $$b = a.$$ It ends."
+        self.assertEqual(self.sentences(text, ".md"), ["It is small.", "It grows.", "It ends."])
+        self.assertEqual(self.sentences("It is small.\n\n\\[ e = a \\]\n\n\\mymacro\n\nIt grows."),
+                         ["It is small.", "It grows."])
 
 
 class MeasureTests(unittest.TestCase):
@@ -113,6 +137,11 @@ class MeasureTests(unittest.TestCase):
                     "negation": 2000 / words, "contrast": 1000 / words, "paragraph": words / 2, "closer": 50,
                     "tail": 1000 / words, "question": 1000 / words, "colon": 1000 / words, "dash": 1000 / words}
         self.assertEqual({k: round(v, 3) for k, v in values.items()}, {k: round(v, 3) for k, v in expected.items()})
+
+    def test_results_refer_back_as_a_noun_only(self):
+        rate = lambda t: pc.measure([pc.Block("text", [pc.Sentence(t, pc.WORD.findall(t), 1)])])["this"]
+        self.assertEqual(rate("These results show a gain."), 200)
+        self.assertEqual(rate("This results in a gain."), 0)
 
     def test_plural_and_singular_are_one_word(self):
         self.assertFalse(self.loose("We train one class.", "Larger classes need data."))

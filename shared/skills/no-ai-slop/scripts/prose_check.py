@@ -27,7 +27,7 @@ MATHS = "equation|align|gather|multline|eqnarray|displaymath|math|alignat|flalig
 LISTS = "itemize|enumerate|description|compactitem|compactenum"
 HEADS = "part|chapter|section|subsection|subsubsection|paragraph|subparagraph"
 SILENT = (
-    "label|vspace|hspace|input|include|includegraphics|bibliography|bibliographystyle|pagestyle|"
+    "label|vspace|hspace|input|include|includegraphics|bibliography|bibliographystyle|printbibliography|pagestyle|"
     "thispagestyle|setlength|addtolength|setcounter|addtocounter|usepackage|newcommand|renewcommand|"
     "providecommand|def|DeclareMathOperator|newtheorem|graphicspath|hypersetup|addcontentsline|footnote|"
     "footnotetext|footnotemark|thanks|author|title|date|affil|address|email|markboth|caption|captionof|"
@@ -65,7 +65,7 @@ JOINS = """although as because by if once since so than that to unless until usi
 whether which while whose""".split()
 VERBS = (
     "is|are|was|were|has|have|had|can|could|may|might|will|would|should|does|do|did|means|allows|makes|leads|"
-    "gives|shows|results|requires|happens|as")
+    "gives|shows|results in|requires|happens|as")
 NOT_TAILS = "during|including|according|depending|regarding|concerning|following|nothing|something|anything|everything"
 NEGATIONS = "cannot neither never no none nor not nothing without".split()
 COMMON = set("""a about after all also an and are as at be been before being between both but by can could did
@@ -143,7 +143,7 @@ def tex_to_text(s):
     if "\\begin{document}" in s:
         head, s = s.split("\\begin{document}", 1)
         s = LINE * breaks(head) + s
-    s = re.split(r"\\end\{document\}|\\bibliography\{|\\begin\{thebibliography\}|\\printbibliography", s)[0]
+    s = s.split("\\end{document}", 1)[0]
     for pattern, new in (
             (r"\\begin\{(%s)(\*?)\}.*?\\end\{\1\2\}" % FLOATS, put(BREAK)),
             (r"\\begin\{(%s)(\*?)\}(.*?)\\end\{\1\2\}" % MATHS, put_maths(3)),
@@ -180,14 +180,14 @@ def markdown_to_text(s):
     for pattern, new in (
             (r"(?s)\A---\n.*?\n---\n", put(BREAK)),
             (r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*", put(BREAK)),
+            (r"`[^`\n]*`", "Mac"),
             (r"(?s)\$\$(.*?)\$\$", put_maths(1)),
             (r"(?<![\\$])\$(?=\S)[^$\n]*?(?<=\S)\$(?!\d)", "Mth"),
             (r"(?m)^[ \t]*>[ \t]?", ""),
             (r"(?m)^[ \t]*(?:\||#).*$", BREAK),
             (r"(?m)^[ \t]*(?:[-*+]|\d+\.)[ \t]+", BREAK + ITEM),
-            (r"[ \t]*\[-?@[^\]]*\]", ""),
-            (r"!?\[([^\]]*)\]\([^)]*\)", r"\1"),
-            (r"`[^`\n]*`", "Mac"),
+            (r"[ \t]*\[-?@[^\]]*\]", put("")),
+            (r"!?\[([^\]]*)\](\([^)]*\))", lambda m: m.group(1) + LINE * breaks(m.group(2))),
             (r"\*\*|__", ""),
             (r"(?<!\w)([*_])(?=\S)([^*_\n]*?)(?<=\S)\1(?!\w)", r"\2")):
         s = re.sub(pattern, new, s)
@@ -216,7 +216,7 @@ def read(path):
         for at, raw in split_sentences(body):
             clean = re.sub(r"\s+([.,;:?!)])", r"\1", re.sub(r"[\s\0]+", " ", raw).strip())
             words = WORD.findall(clean)
-            if words:
+            if set(words) - {"Mth", "Mac"}:
                 lead = len(raw) - len(raw.lstrip(" \t\n\0"))
                 found.append(Sentence(clean, words, line + breaks(body[:at + lead])))
         if found:
