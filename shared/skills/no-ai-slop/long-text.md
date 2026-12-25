@@ -12,13 +12,13 @@ machine-learning papers and theses from 2013 to 2019, before chat models existed
 | Measure | Agent draft | Papers, middle | Papers, 5% to 95% |
 |---|---|---|---|
 | Sentences with no tie to the one before | 34% | 12% | 4 to 23% |
-| Sentences opening with a linking word | 2% | 19% | 7 to 31% |
+| Sentences opening with a linking word | 2% | 19% | 7 to 30% |
 | Sentences opening with "The" or "A" | 41% | 18% | 8 to 31% |
 | Sentences of 10 words or fewer | 25% | 10% | 3 to 24% |
 | Words per sentence | 17 | 22 | 17 to 28 |
 | "we" and "our", per 1000 words | 2 | 17 | 1 to 33 |
 | "to", per 1000 words | 12 | 25 | 17 to 35 |
-| "not", "no", "without" and the like, per 1000 words | 12 | 4 | 2 to 9 |
+| "not", "no", "without" and the like, per 1000 words | 12 | 4 | 1 to 9 |
 | "using", per 1000 words | 0 | 3 | 1 to 6 |
 
 ## How to write it
