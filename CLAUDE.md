@@ -42,6 +42,12 @@ code runs on vehicle computers with older compilers and Python than this PC.
   wait on such a job, write the next steps and what a finished run looks like in `actions/`. Then give me one message to
   paste into a fresh session: the notes' absolute path, the process to wait for and the file that shows it finished.
 - Outputs go in the workspace (`<ws>/data/` or the repo), throwaways in the scratchpad. No artifact pages unless I ask.
+- Several deliverables in one request: split them from the notes' headings and file lists, before reading in depth. When
+  I ask for separate sessions, write each one's brief in `actions/` and leave its reading to that session.
+- Delegate reading early; your context is for decisions and edits. Go by size, not file count: check with `wc -c`, and
+  when a question needs more than about 60 KB of notes, code or logs, give it to an agent, even for one known file. Start
+  one agent per topic, all in one message. Each brief gives the question, the paths, what you already know and a report
+  limit (about 60 lines, `path:line` for each claim). Then read only the lines you will edit or decide on.
 - Models for agents: an agent you start without a model runs on Sonnet. That fits searches, reading, web lookups, docs
   and bounded scripts (`effort: "medium"`). Pass `model: "opus"` for C++, unclear logic or an unknown cause, at
   `effort: "low"` first. `diff-reviewer` always runs on Opus.
