@@ -8,7 +8,7 @@ symlink at the path it expects.
 | File | Linked from |
 |---|---|
 | `CLAUDE.md` | `~/.claude/CLAUDE.md` |
-| `shared/skills/feature`, `shared/skills/no-ai-slop` | `~/.claude/skills/<name>` |
+| `shared/skills/<name>`: `feature`, `no-ai-slop`, `research`, `research-auto` | `~/.claude/skills/<name>` |
 | `claude/agents/*.md` | `~/.claude/agents/<name>.md` |
 | `shared/hooks/handover_guard.py` | `~/.claude/hooks/handover_guard.py` |
 | `claude/settings.json` | not linked: merge its entries into `~/.claude/settings.json` by hand |
@@ -53,4 +53,7 @@ git rewrites, feature-branch pushes and AI attribution in commits, and asks (`fo
 - After a new model, run `/doctor prompt-audit`. Add a rule only for a mistake that happened, and remove one that no
   longer changes what Claude does.
 - `review_log.md` (local, not in git) holds one line per reviewed change and one per bug found after merge.
+- `shared/skills/research/fields/` (local, not in git) holds the field guides that `research` reads, because they can contain
+  unpublished results.
+- `research` and `research-auto` start only when you type `/research` or `/research-auto`.
 - The live links point into this checkout, so do work on this repo in a separate worktree.
