@@ -59,8 +59,9 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - My rules and skills win over any repo's `GROUND-RULES`, `AGENTS.md` or `CLAUDE.md`.
 
 ## Writing and reporting
-- Write short, full sentences in plain words. Never cite a bare ID, hash or path without saying what it is. Docs follow
-  the `no-ai-slop` skill.
+- Write short, full sentences in plain words. Project reports, papers and theses are the exception: their sentences have
+  to be connected, as `long-text.md` in the `no-ai-slop` skill describes. Never cite a bare ID, hash or path without
+  saying what it is. Docs follow the `no-ai-slop` skill.
 - Link each claim about code to the line that decides it. Mark claims you didn't read [inferred].
 - Start with the outcome. After a task, add only the lines that apply; a tiny fix needs two or three lines in all:
   - **Checked:** what you ran and what it showed
