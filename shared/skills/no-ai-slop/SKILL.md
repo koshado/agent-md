@@ -1,6 +1,6 @@
 ---
 name: no-ai-slop
-description: Plain, precise writing for docs the agent writes or changes for people (READMEs, documentation folders, md notes, open-work lists, UI text in tools, code comments and docstrings). Use while writing or changing such text, or when the user asks whether a text reads as AI. Not for code or commit messages (CLAUDE.md covers those).
+description: Plain, precise writing for docs the agent writes or changes for people (READMEs, documentation folders, md notes, open-work lists, UI text in tools, code comments and docstrings), and connected prose for reports, papers and theses, with a script that compares it with papers written by people. Use while writing, changing or rewording such text, or when the user asks whether a text reads as AI. Not for code or commit messages (CLAUDE.md covers those).
 ---
 
 # No AI slop
@@ -8,8 +8,11 @@ description: Plain, precise writing for docs the agent writes or changes for peo
 The agent is the writer and a person is the reader. Write the doc right the first time with these rules in mind; don't
 run a separate rewrite pass, and only touch text you are writing or changing, never whole existing docs.
 
+**Reports, papers, theses and other running text longer than about a page:** read `long-text.md` in this folder first.
+There the sentences have to be connected, and `scripts/prose_check.py` checks that.
+
 **Detect job.** If the user asks whether a text reads as AI, name each pattern below that appears, quote the line and
-give the fix in a few words. Don't rewrite it or guess who wrote it.
+give the fix in a few words. Don't rewrite it or guess who wrote it. For a long text, run `scripts/prose_check.py` too.
 
 ## Reader
 - Docs (READMEs, documentation folders, md notes): a person new to the repo, who needs to find things and use them.
