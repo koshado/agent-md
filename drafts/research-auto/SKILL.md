@@ -71,7 +71,8 @@ it down, and measure every stage against it.
 Run this at the end of every stage, and after every round of experiments. Never pass your own work.
 
 1. Commit the stage's work.
-2. Send a fresh agent `references/verifier.md` with only its blanks filled in. Use a new agent each time.
+2. Send a fresh agent `references/verifier.md` with only its blanks filled in. Use a new agent each time, and pass
+   `model: "opus"`, because agents started without a model run on Sonnet.
 3. **PASS:** go on.
    **FIX:** check each point against the files and repair what holds, then go back to step 1. If a second repair still
    doesn't pass, stop and ask the user.
