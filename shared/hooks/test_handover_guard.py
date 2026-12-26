@@ -4,7 +4,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(__file__))
 import handover_guard as hg
@@ -291,6 +293,30 @@ class HandoverGuardTests(unittest.TestCase):
         self.assertEqual(submit(notice, 0.8), {})
         self.assertEqual(submit(notice, 2, path=self.make_log([small])), {})
         self.assertEqual(submit(None, 0.8), {})
+
+    def test_idle_uses_the_real_clock_when_no_time_is_given(self):
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+
+        def submit(age_seconds):
+            rec = claude_usage(1000, 299000)
+            rec["timestamp"] = datetime.fromtimestamp(time.time() - age_seconds, timezone.utc).isoformat()
+            payload = {"hook_event_name": "UserPromptSubmit", "transcript_path": self.make_log([rec])}
+            return hg.evaluate(payload, state_dir=state)
+
+        self.assertIn("Idle 2.0 h at 300K", submit(2 * 3600).get("reason", ""))
+        self.assertEqual(submit(60), {})
+
+    def test_idle_block_creates_a_missing_state_folder(self):
+        parent = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        state = os.path.join(parent, "handover_guard")
+        rec = claude_usage(1000, 299000)
+        rec["timestamp"] = "2026-12-09T06:00:00.000Z"
+        payload = {"hook_event_name": "UserPromptSubmit", "transcript_path": self.make_log([rec])}
+        now = hg.parse_epoch(rec["timestamp"]) + 2 * 3600
+        self.assertEqual(hg.evaluate(payload, now=now, state_dir=state).get("decision"), "block")
+        self.assertEqual(hg.evaluate(payload, now=now, state_dir=state), {})
 
     def test_agy_idle_terminates_first_prompt_and_resend_passes(self):
         reply = agy_planner(5000, 295000)

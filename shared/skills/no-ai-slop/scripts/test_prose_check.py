@@ -243,6 +243,77 @@ class CheckTests(unittest.TestCase):
             self.assertFalse(pc.report_words(blocks(["the", "of", "in", "map"]), profile))
         self.assertIn("2 outside the papers' range (95% of papers have 2 or fewer)", out.getvalue())
 
+    def test_shipped_profile_covers_every_phrase(self):
+        with open(self.shipped, encoding="utf-8") as f:
+            profile = json.load(f)
+        self.assertEqual(set(profile["phrases"]), set(pc.PHRASES))
+        self.assertIsInstance(profile["phrase_flags"], int)
+
+    def test_stock_phrases_fail_and_their_lines_are_named(self):
+        stock = ("To delve into the map, we use a seamless and meticulous planner, which plays a pivotal role.\n"
+                 "However, this planner is transformative, since it empowers the robot.")
+        clean = self.path("a.txt", "\n\n".join([CONNECTED] * 9))
+        code, out = self.run_main(clean, self.path("b.txt", stock))
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"  delve: 1, papers of this length at most 0\.0: \S*b\.txt:1\n")
+        self.assertRegex(out, r"  transformative: 1, .*b\.txt:2\n")
+        self.assertIn("stock phrases over all files: 0 above", self.run_main(clean)[1])
+
+    def test_phrases_that_papers_use_are_flagged_only_when_overused(self):
+        ranges = {**{k: [0.0, 0.0, 0.0] for k in pc.PHRASES}, "robust": [0.0, 0.0, 2.0]}
+        def over(text, total):
+            sentence = pc.Sentence(text, ["word"] * total, 1)
+            return pc.stock(*pc.phrase_uses([pc.Block("text", [sentence])]), ranges)
+        self.assertEqual(over("robust robust", 100), [])
+        self.assertEqual(over("robust robustly robustness", 100), ["robust"])
+        self.assertEqual(over("robust robust robust", 1500), [])
+        self.assertEqual(over("We delve.", 9000), ["delve"])
+
+    def test_phrases_match_what_their_label_says(self):
+        for label, text, count in (
+                ("it is not X, it is Y", "It is not a filter, it is a map.", 1),
+                ("it is not X, it is Y", "It is not a filter. It is a map.", 1),
+                ("it is not X, it is Y", "It’s not a filter, it’s a map.", 1),
+                ("it is not X, it is Y", "It is not large.", 0),
+                ("it is not X, it is Y", "It is not seen directly, but the sonar bounds it.", 0),
+                ("serve as, stand as", "The map served as input and stood as proof.", 2),
+                ("a, b and c", "However, cameras and sonar are used.", 0),
+                ("..., underscoring that", "The error falls, underscoring the gain.", 1),
+                ("..., underscoring that", "We plot values reflecting the error.", 0),
+                ("a, b and c", "It uses cameras, sonar, and wheels.", 1),
+                ("not only X but Y", "It is not only fast but small.", 1),
+                ("play a role", "Noise plays an important role here.", 1)):
+            sentences = [pc.Sentence(s.strip(), s.split(), 1) for _, s in pc.split_sentences(text)]
+            uses, _ = pc.phrase_uses([pc.Block("text", sentences)])
+            self.assertEqual(len(uses[label]), count, text)
+
+    def test_a_phrase_belongs_to_the_sentence_it_starts_in(self):
+        path = self.path("a.txt", "We map.\nIt is not a filter.\nIt is a map.\nWe delve here.")
+        uses, words = pc.phrase_uses(pc.running_text(path))
+        self.assertEqual({k: [s.line for s in v] for k, v in uses.items() if v},
+                         {"it is not X, it is Y": [2], "delve": [4]})
+        self.assertEqual(words, 14)
+
+    def test_phrase_limit_counts_as_printed_and_sets_the_exit_code(self):
+        profile = {"phrases": {k: [0.0, 0.0, 0.0] for k in pc.PHRASES}, "phrase_flags": 1}
+        texts = lambda text: [("a.txt", pc.running_text(self.path("a.txt", text)))]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(pc.report_phrases(texts("We delve here."), profile, 5))
+            self.assertFalse(pc.report_phrases(texts("We delve into a holistic map."), profile, 5))
+        with open(self.shipped, encoding="utf-8") as f:
+            loose = json.load(f)
+        loose["word_flags"], loose["flags"] = 999, {k: 99 for k in loose["flags"]}
+        wide = self.path("wide.json", json.dumps(loose))
+        self.assertEqual(self.run_main(self.path("a.txt", CONNECTED), "--profile", wide)[0], 0)
+        stock = CONNECTED + " We delve into a holistic, seamless, pivotal, meticulous and transformative map."
+        self.assertEqual(self.run_main(self.path("a.txt", stock), "--profile", wide)[0], 1)
+
+    def test_a_profile_without_phrases_still_works(self):
+        with open(self.shipped, encoding="utf-8") as f:
+            profile = {k: v for k, v in json.load(f).items() if not k.startswith("phrase")}
+        _, out = self.run_main(self.path("a.txt", CONNECTED), "--profile", self.path("old.json", json.dumps(profile)))
+        self.assertIn("stock phrases: not checked", out)
+
     def test_a_file_without_text_does_not_stop_the_others(self):
         empty = self.path("a.tex", "\\input{b}\n")
         code, out = self.run_main(empty, self.path("b.txt", "\n\n".join([CHOPPY] * 6)))
