@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app import roadmap, runner
+from app import runner
 from app.server import Api
 from app.sources import Sources
 from app.store import ROADMAPS, Store

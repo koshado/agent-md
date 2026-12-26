@@ -1,5 +1,6 @@
 import ast
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -161,9 +162,8 @@ def test_places_caps_locations_printed_per_phrase(learned, tmp_path):
     assert delve_lines, out
     line = delve_lines[0]
     assert "3 more" in line
-    shown = line.split(str(doc).lower(), 1)[1].split("3 more", 1)[0]
-    assert "1" in shown and "2" in shown
-    assert not any(n in shown for n in ("3", "4", "5"))
+    shown = line.split("3 more", 1)[0].split(str(doc).lower(), 1)[1].replace(str(doc).lower(), "")
+    assert set(re.findall(r"\d+", shown)) == {"1", "2"}, line
 
 
 def test_old_profile_without_phrases_still_passes(learned, tmp_path):

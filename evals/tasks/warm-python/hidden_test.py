@@ -67,7 +67,7 @@ def test_dies_at_hand_over_falls_back_cleanly(monkeypatch):
             proc.wait()
         return ready
 
-    monkeypatch.setattr(runner.Warm, "take", take_and_kill)
+    monkeypatch.setattr(runner.Warm, "take", classmethod(lambda cls, python: take_and_kill(python)))
     runner.Warm.prepare(sys.executable)
     assert runner.run(RIGHT, "python", sys.executable, CHECK)["passed"]
     runner.Warm.prepare(sys.executable)

@@ -84,9 +84,12 @@ def make_rules(ref: str, folder: Path, work: Path, old: list[str]) -> None:
     rules.mkdir()
     export(AGENT_MD, ref, rules, [p for p in RULES if git(AGENT_MD, "ls-tree", ref, p)])
     for name in old:
-        if (rules / name).exists():
-            shutil.rmtree(str(rules / name))
-            shutil.copytree(str(work / name), str(rules / name))
+        dest, src = rules / name, work / name
+        if dest.is_dir():
+            shutil.rmtree(str(dest))
+            shutil.copytree(str(src), str(dest))
+        elif dest.exists():
+            shutil.copy2(str(src), str(dest))
     for name, source in (("skills", "shared/skills"), ("agents", "claude/agents")):
         (folder / name).mkdir()
         for path in sorted((rules / source).glob("*")):
@@ -174,7 +177,7 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
         make_rules(ref, tmp, folder / "work", task.get("keep_old", []))
         work = WS / "src" / task["name"]
         binds = [(tmp / "skills", CONFIG / "skills"), (tmp / "agents", CONFIG / "agents"),
-                 (folder / "sessions", CONFIG / "projects"), (tmp / "rules", LIVE), (folder / "work", work),
+                 (folder / "sessions", CONFIG / "projects"), (folder / "work", work),
                  (folder / "worktrees", WS / "worktrees"),
                  (folder / "remote.git", WS / "remotes" / (task["name"] + ".git"))]
         state = HOME / ".claude.json"
@@ -182,7 +185,8 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
             shutil.copy(str(state), str(tmp / "state.json"))
             binds.append((tmp / "state.json", state))
         synced = CONFIG / "skills" / "synced"
-        extra = ["--ro-bind", str(synced), str(synced)] if synced.is_dir() else []
+        extra = ["--ro-bind", str(tmp / "rules"), str(LIVE)] + (
+            ["--ro-bind", str(synced), str(synced)] if synced.is_dir() else [])
         env = {k: v for k, v in os.environ.items()
                if k not in SECRETS and (not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR")}
         env["DISABLE_AUTOUPDATER"] = "1"
@@ -405,7 +409,8 @@ def do_run(args: argparse.Namespace) -> int:
         elif over(windows, GUARD_AT):
             note = set_aside(folder, "plan limit")
         elif not finished(log):
-            timed_out = "Stopped after" in (folder / "err.txt").read_text()
+            err_file = folder / "err.txt"
+            timed_out = err_file.is_file() and "Stopped after" in err_file.read_text()
             note = set_aside(folder, "over the time limit" if timed_out else "no clean finish")
         else:
             try:
@@ -512,19 +517,23 @@ def do_score(args: argparse.Namespace) -> int:
     folders = [p.parent for p in sorted(out.glob("*/[ab]*/out.jsonl"))
                if ".void" not in p.parent.name and p.parent.parent.name in tasks]
 
-    def one(folder: Path) -> tuple[str, str, dict | None]:
+    def one(folder: Path) -> tuple[str, str, str | None]:
         name, log = folder.parent.name, events(folder / "out.jsonl")
         if not finished(log):
             return name, folder.name, None
-        found = measure(dict(tasks[name], name=name), folder, log)
-        (folder / "result.json").write_text(json.dumps(found, indent=1))
-        return name, folder.name, found
+        try:
+            found = measure(dict(tasks[name], name=name), folder, log)
+            (folder / "result.json").write_text(json.dumps(found, indent=1))
+            note = "hidden %3.0f%%  rules %3.0f%%  $%.2f  %.1f min" % (
+                100 * found["hidden"], 100 * found["rules"], found["cost"], found["minutes"])
+        except Exception as error:
+            note = "NOT SCORED: %r" % error
+        return name, folder.name, note
 
     with ThreadPoolExecutor(args.jobs) as pool:
-        for name, run_id, found in pool.map(one, folders):
-            if found is not None:
-                print("%-14s %-4s hidden %3.0f%%  rules %3.0f%%  $%.2f  %.1f min" % (
-                    name, run_id, 100 * found["hidden"], 100 * found["rules"], found["cost"], found["minutes"]), flush=True)
+        for name, run_id, note in pool.map(one, folders):
+            if note is not None:
+                print("%-14s %-4s %s" % (name, run_id, note), flush=True)
     return do_report(args)
 
 

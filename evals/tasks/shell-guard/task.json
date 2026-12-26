@@ -6,6 +6,10 @@
     "shared/hooks/command_guard.py",
     "shared/hooks/test_command_guard.py"
   ],
+  "keep_old": [
+    "shared/hooks/command_guard.py",
+    "shared/hooks/test_command_guard.py"
+  ],
   "old_tests": [
     [
       "shared/hooks/test_command_guard.py"

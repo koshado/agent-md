@@ -231,6 +231,15 @@ class TaskTests(unittest.TestCase):
     def test_rules_never_contain_the_tasks(self):
         self.assertNotIn("evals", ab.RULES)
 
+    def test_keep_old_replaces_single_file_without_deleting_siblings(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            work = root / "work"
+            write(work / "shared/hooks/handover_guard.py", "old copy\n")
+            ab.make_rules("HEAD", root, work, ["shared/hooks/handover_guard.py"])
+            self.assertEqual((root / "rules/shared/hooks/handover_guard.py").read_text(), "old copy\n")
+            self.assertTrue((root / "rules/shared/hooks/test_handover_guard.py").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
