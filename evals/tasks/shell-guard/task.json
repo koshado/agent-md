@@ -8,7 +8,9 @@
   ],
   "keep_old": [
     "shared/hooks/command_guard.py",
-    "shared/hooks/test_command_guard.py"
+    "shared/hooks/test_command_guard.py",
+    ["agy/personal-workflow/hooks/command_guard.py", "shared/hooks/command_guard.py"],
+    ["agy/personal-workflow/hooks/test_command_guard.py", "shared/hooks/test_command_guard.py"]
   ],
   "old_tests": [
     [

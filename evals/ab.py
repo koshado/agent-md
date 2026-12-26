@@ -25,16 +25,23 @@ TASKS = Path(__file__).resolve().parent / "tasks"
 AGENT_MD = TASKS.parents[1]
 HOME = Path.home()
 CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+GEMINI = HOME / ".gemini"
+AGY_CLI = GEMINI / "antigravity-cli"
+AGY_BIN = shutil.which("agy") or str(GEMINI / "bin" / "agy")
 LIVE = (CONFIG / "CLAUDE.md").resolve().parent
 WS = LIVE.parent
-RULES = ["CLAUDE.md", "claude", "guides", "shared", "workspaces"]
+RULES = ["CLAUDE.md", "agy", "claude", "guides", "shared", "workspaces"]
 OWN = ("skills", "agents", "projects")
-HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".gemini", HOME / ".config/gh", HOME / ".config/Claude",
+HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", GEMINI, HOME / ".config/gh", HOME / ".config/Claude",
           *(p for p in sorted(HOME.glob(".claude*")) if p != CONFIG)]
+AGY_HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".config/gh", HOME / ".config/Claude",
+              *(p for p in sorted(HOME.glob(".claude*"))), GEMINI / "antigravity", GEMINI / "antigravity-ide",
+              GEMINI / "antigravity-backup", GEMINI / "logs", GEMINI / "config/projects"]
 CACHES = [HOME / ".config/matplotlib", HOME / ".cache/matplotlib"]
 SECRETS = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN")
 STOP_AT = {"five_hour": 0.65, "seven_day": 0.90}
 GUARD_AT = {"five_hour": 0.85, "seven_day": 0.99}
+AGY_GUARD_AT = {"five_hour": 0.99, "seven_day": 0.99}
 RUN_LIMIT_S = 3600
 SCORE_LIMIT_S = 300
 SUBJECT = re.compile(r"[a-z]+\([\w./-]+\): \S.*")
@@ -78,30 +85,35 @@ def make_repo(task: dict, folder: Path) -> None:
     git(work, "remote", "add", "origin", str(WS / "remotes" / (task["name"] + ".git")))
 
 
-def make_rules(ref: str, folder: Path, work: Path, old: list[str]) -> None:
+def make_rules(ref: str, folder: Path, work: Path, old: list) -> None:
     """Write version `ref` of agent-md to folder/rules, with `old` paths taken from the task, and the links to it."""
     rules = folder / "rules"
     rules.mkdir()
     export(AGENT_MD, ref, rules, [p for p in RULES if git(AGENT_MD, "ls-tree", ref, p)])
-    for name in old:
-        dest, src = rules / name, work / name
+    for item in old:
+        dest_rel, src_rel = item if isinstance(item, list) else (item, item)
+        dest, src = rules / dest_rel, work / src_rel
         if dest.is_dir():
             shutil.rmtree(str(dest))
             shutil.copytree(str(src), str(dest))
         elif dest.exists():
             shutil.copy2(str(src), str(dest))
-    for name, source in (("skills", "shared/skills"), ("agents", "claude/agents")):
+    for name, source in (("skills", "shared/skills"), ("agents", "claude/agents"), ("agy-skills", "agy/skills")):
         (folder / name).mkdir()
-        for path in sorted((rules / source).glob("*")):
-            (folder / name / path.name).symlink_to(LIVE / source / path.name)
+        if (rules / source).is_dir():
+            for path in sorted((rules / source).glob("*")):
+                (folder / name / path.name).symlink_to(LIVE / source / path.name)
     (folder / "skills" / "synced").mkdir()
+    (folder / "agy-plugins").mkdir()
+    if (rules / "agy/personal-workflow").is_dir():
+        (folder / "agy-plugins" / "personal-workflow").symlink_to(LIVE / "agy/personal-workflow")
 
 
-def isolated(binds: list[tuple[Path, Path]], cwd: Path, network: bool) -> list[str]:
-    """A bwrap prefix: HIDDEN is empty, and only CACHES and `binds` can be written."""
+def isolated(binds: list[tuple[Path, Path]], cwd: Path, network: bool, hidden: list[Path] | None = None) -> list[str]:
+    """A bwrap prefix: `hidden` is empty, and only CACHES and `binds` can be written."""
     command = ["bwrap", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--unshare-pid", "--proc", "/proc",
                "--die-with-parent"]
-    for path in HIDDEN:
+    for path in HIDDEN if hidden is None else hidden:
         if path.is_dir():
             command += ["--tmpfs", str(path)]
     if Path("/run/docker.sock").exists():
@@ -157,14 +169,84 @@ def usage(log: list[dict]) -> dict[str, dict]:
     """The highest use of each plan window that the run reported."""
     windows: dict[str, dict] = {}
     for event in log:
-        for name, window in ((event.get("rate_limit_info") or {}).get("unifiedWindows") or {}).items():
+        sources = (event.get("rate_limit_info") or {}).get("unifiedWindows") or (
+            event.get("windows") if event.get("event") == "quota" else None) or {}
+        for name, window in sources.items():
             if window["utilization"] >= windows.get(name, window)["utilization"]:
                 windows[name] = window
     return windows
 
 
+def parse_agy_usage(text: str, model: str | None = None) -> dict[str, dict]:
+    """Extract five_hour and seven_day utilization (0..1) from `agy usage` output."""
+    group = "Claude and GPT models" if (model or "").lower().startswith("claude") else "Gemini Models"
+    windows: dict[str, dict] = {}
+    for line in text.splitlines():
+        if group not in line:
+            continue
+        match = re.search(r"(Five Hour|Weekly) Limit Remaining\s+(\d+)%", line)
+        if match:
+            key = "five_hour" if match.group(1) == "Five Hour" else "seven_day"
+            windows[key] = {"utilization": round((100 - int(match.group(2))) / 100.0, 4)}
+    return windows
+
+
+def agy_usage(model: str | None = None) -> dict[str, dict]:
+    """Query `agy usage` for the active model family's quota windows."""
+    try:
+        out = subprocess.run([AGY_BIN, "usage"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, timeout=30).stdout
+        return parse_agy_usage(out, model)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
 def over(windows: dict[str, dict], limits: dict[str, float]) -> list[str]:
     return [name for name, limit in limits.items() if windows.get(name, {}).get("utilization", 0) >= limit]
+
+
+def run_agy(task: dict, ref: str, folder: Path, options: list[str]) -> list[dict]:
+    """Let Antigravity CLI do the task with version `ref` of the rules; return its event log."""
+    make_repo(task, folder)
+    sessions = folder / "sessions"
+    sessions.mkdir()
+    (folder / "worktrees").mkdir()
+    for name in ("jetski_state.pbtxt", "installation_id"):
+        src = AGY_CLI / name
+        if src.is_file():
+            shutil.copy2(str(src), str(sessions / name))
+    if (AGY_CLI / "builtin").is_dir():
+        (sessions / "builtin").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ab-", dir="/tmp") as name:
+        tmp = Path(name)
+        make_rules(ref, tmp, folder / "work", task.get("keep_old", []))
+        work = WS / "src" / task["name"]
+        binds = [(sessions, AGY_CLI), (folder / "work", work), (folder / "worktrees", WS / "worktrees"),
+                 (folder / "remote.git", WS / "remotes" / (task["name"] + ".git"))]
+        ro = [(tmp / "rules", LIVE), (tmp / "agy-skills", GEMINI / "config/skills"),
+              (tmp / "agy-plugins", GEMINI / "config/plugins")]
+        if (AGY_CLI / "builtin").is_dir():
+            ro.append((AGY_CLI / "builtin", AGY_CLI / "builtin"))
+        if (GEMINI / "config/mcp_config.json").is_file():
+            ro.append((Path("/dev/null"), GEMINI / "config/mcp_config.json"))
+        extra = [arg for src, dst in ro for arg in ("--ro-bind", str(src), str(dst))]
+        env = {k: v for k, v in os.environ.items()
+               if k not in SECRETS and not k.startswith("CLAUDE") and not k.startswith("AGY_")}
+        command = isolated(binds, work, network=True, hidden=AGY_HIDDEN) + extra + [
+            AGY_BIN, "-p", (TASKS / task["name"] / "prompt.md").read_text(encoding="utf-8"), "--no-server",
+            "--dangerously-skip-permissions", "--output-format", "stream-json", "--print-timeout", "%ds" % RUN_LIMIT_S,
+            *options]
+        with (folder / "out.jsonl").open("w") as out, (folder / "err.txt").open("w") as err:
+            try:
+                subprocess.run(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env, timeout=RUN_LIMIT_S + 60)
+            except subprocess.TimeoutExpired:
+                err.write("\nStopped after %d s\n" % RUN_LIMIT_S)
+        model = options[options.index("--model") + 1] if "--model" in options else None
+        windows = agy_usage(model)
+        if windows:
+            with (folder / "out.jsonl").open("a") as out:
+                out.write(json.dumps({"event": "quota", "windows": windows}) + "\n")
+    return events(folder / "out.jsonl")
 
 
 def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[dict]:
@@ -312,21 +394,38 @@ def score(task: dict, repo: Path, folder: Path) -> dict:
             "solved": len(passed) == total and old_pass}
 
 
+def is_agy(log: list[dict]) -> bool:
+    return any(e.get("event") in ("init", "result") for e in log)
+
+
 def duration_minutes(log: list[dict]) -> float:
     """Total duration across every result event in a session log, in minutes."""
+    if is_agy(log):
+        return sum((e.get("result") or {}).get("duration_seconds", 0) for e in log if e.get("event") == "result") / 60
     return sum(e.get("duration_ms", 0) for e in log if e.get("type") == "result") / 60000
 
 
 def measure(task: dict, folder: Path, log: list[dict]) -> dict:
     final, landed = finished_state(folder)
     checks, lines = check_rules(final, landed)
-    result = [e for e in log if e.get("type") == "result"][-1]
-    models = result["modelUsage"]
-    calls = [b["name"] for e in log if e.get("type") == "assistant" for b in e["message"]["content"] if b["type"] == "tool_use"]
+    if is_agy(log):
+        result = [e for e in log if e.get("event") == "result"][-1]["result"]
+        models = sorted({(e.get("init") or {}).get("model", "") for e in log if e.get("event") == "init"} - {""})
+        agents = sum(1 for e in log if e.get("event") == "step_update"
+                     and (e.get("step_update") or {}).get("state") == "DONE"
+                     and (e.get("step_update") or {}).get("tool_name") == "invoke_subagent")
+        cost, output, reply = 0.0, (result.get("usage") or {}).get("output_tokens", 0), result.get("response", "")
+    else:
+        result = [e for e in log if e.get("type") == "result"][-1]
+        model_usage = result["modelUsage"]
+        calls = [b["name"] for e in log if e.get("type") == "assistant" for b in e["message"]["content"]
+                 if b["type"] == "tool_use"]
+        models, agents = sorted(model_usage), calls.count("Agent")
+        cost, output = result["total_cost_usd"], sum(m["outputTokens"] for m in model_usage.values())
+        reply = result.get("result", "")
     return dict(score(task, final, folder), checks=checks, rules=sum(checks.values()) / len(checks), lines=lines,
-                cost=result["total_cost_usd"], output=sum(m["outputTokens"] for m in models.values()),
-                minutes=duration_minutes(log), models=sorted(models), agents=calls.count("Agent"),
-                usage={name: w["utilization"] for name, w in usage(log).items()}, reply=result.get("result", ""))
+                cost=cost, output=output, minutes=duration_minutes(log), models=models, agents=agents,
+                usage={name: w["utilization"] for name, w in usage(log).items()}, reply=reply)
 
 
 def do_check(args: argparse.Namespace) -> int:
@@ -356,11 +455,15 @@ def do_check(args: argparse.Namespace) -> int:
 
 
 def make_plan(args: argparse.Namespace) -> dict:
-    version = subprocess.run(["claude", "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     options = [x for flag, value in (("--model", args.model), ("--effort", args.effort)) if value for x in (flag, value)]
-    return {"a": git(AGENT_MD, "rev-parse", args.a + "^{commit}").strip(),
-            "b": git(AGENT_MD, "rev-parse", args.b + "^{commit}").strip(),
-            "options": options, "claude": version.strip()}
+    plan = {"a": git(AGENT_MD, "rev-parse", args.a + "^{commit}").strip(),
+            "b": git(AGENT_MD, "rev-parse", args.b + "^{commit}").strip(), "options": options}
+    if getattr(args, "harness", "claude") == "agy":
+        meta = Path(AGY_BIN).with_name("agy.version.json")
+        ver = json.loads(meta.read_text(encoding="utf-8")).get("version", "unknown") if meta.is_file() else "unknown"
+        return dict(plan, harness="agy", tool="%s (Antigravity CLI)" % ver)
+    version = subprocess.run(["claude", "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
+    return dict(plan, claude=version.strip())
 
 
 def do_run(args: argparse.Namespace) -> int:
@@ -373,14 +476,21 @@ def do_run(args: argparse.Namespace) -> int:
     if saved.is_file() and json.loads(saved.read_text()) != plan:
         sys.exit("%s was made with other versions or settings. Use a new folder." % out)
     saved.write_text(json.dumps(plan, indent=1))
-    before, known = links(), out / "links.json"
-    now = {path.name: target for path, target in before.items()}
-    if known.is_file() and json.loads(known.read_text()) != now:
-        sys.exit("The links in %s differ from those in %s. Put them back, or use a new folder." % (CONFIG, known))
-    known.write_text(json.dumps(now, indent=1))
+    harness = plan.get("harness", "claude")
+    before = links() if harness == "claude" else {}
+    if harness == "claude":
+        known = out / "links.json"
+        now = {path.name: target for path, target in before.items()}
+        if known.is_file() and json.loads(known.read_text()) != now:
+            sys.exit("The links in %s differ from those in %s. Put them back, or use a new folder." % (CONFIG, known))
+        known.write_text(json.dumps(now, indent=1))
     tasks = load(args.tasks)
     todo = [(name, arm, n) for n in range(1, args.runs + 1) for name in tasks for arm in ("ab" if n % 2 else "ba")]
     stop, lock, repairs = threading.Event(), threading.Lock(), []
+    if harness == "agy" and over(agy_usage(args.model), STOP_AT):
+        stop.set()
+    guard_limits = AGY_GUARD_AT if harness == "agy" else GUARD_AT
+    runner_fn = run_agy if harness == "agy" else run_agent
 
     def one(item: tuple[str, str, int]) -> None:
         name, arm, n = item
@@ -395,18 +505,19 @@ def do_run(args: argparse.Namespace) -> int:
                 set_aside(folder, "interrupted")
             seen = len(repairs)
             try:
-                log = run_agent(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
+                log = runner_fn(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
             finally:
-                with lock:
-                    if restore(before):
-                        repairs.append(folder)
+                if harness == "claude":
+                    with lock:
+                        if restore(before):
+                            repairs.append(folder)
             overlapped = len(repairs) > seen
             if over(usage(log), STOP_AT):
                 stop.set()
         windows = usage(log)
         if overlapped:
             note = set_aside(folder, "the live config changed")
-        elif over(windows, GUARD_AT):
+        elif over(windows, guard_limits):
             note = set_aside(folder, "plan limit")
         elif not finished(log):
             err_file = folder / "err.txt"
@@ -435,6 +546,9 @@ def do_run(args: argparse.Namespace) -> int:
 
 
 def finished(log: list[dict]) -> bool:
+    if is_agy(log):
+        ends = [e for e in log if e.get("event") == "result"]
+        return bool(ends) and (ends[-1].get("result") or {}).get("status") == "SUCCESS"
     ends = [e for e in log if e.get("type") == "result"]
     return bool(ends) and not ends[-1].get("is_error")
 
@@ -478,7 +592,7 @@ def do_report(args: argparse.Namespace) -> int:
     results = {name: arms for name, arms in results.items() if arms["a"] and arms["b"]}
     if not results:
         sys.exit("No task has a finished run of both versions yet.")
-    lines = ["a = %s, b = %s, %s" % (plan["a"][:8], plan["b"][:8], plan["claude"]), "",
+    lines = ["a = %s, b = %s, %s" % (plan["a"][:8], plan["b"][:8], plan.get("tool") or plan["claude"]), "",
              "| Task | Version | Runs | " + " | ".join(label for _, label in METRICS) + " |",
              "|---|---|---|" + "---|" * len(METRICS)]
     for name, arms in results.items():
@@ -548,6 +662,7 @@ def main() -> int:
         sub.add_argument("out", help="results folder")
     run.add_argument("--a", default="main", help="commit or branch of agent-md (default: main)")
     run.add_argument("--b", required=True, help="commit or branch to compare with it")
+    run.add_argument("--harness", choices=("claude", "agy"), default="claude", help="agent CLI to run (default: claude)")
     run.add_argument("--runs", type=int, default=3, help="runs per task and version (default: 3)")
     run.add_argument("--model", help="default: the one in your settings")
     run.add_argument("--effort", help="default: the one in your settings")
