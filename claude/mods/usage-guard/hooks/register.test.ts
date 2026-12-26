@@ -24,7 +24,7 @@ const engine = (on: any, read: () => unknown) => {
 const bash = { tool: 'Bash', command: 'ls' } as const
 
 test('below both limits nothing changes', async ($: any, on: any) => {
-  const toasts = engine(on, () => usage(94.9, 98.9))
+  const toasts = engine(on, () => usage(89.9, 98.9))
   const ran = await $.tool.call(bash)
   expect(ran.deny).toBe(undefined)
   expect(ran.context).toBe(undefined)
