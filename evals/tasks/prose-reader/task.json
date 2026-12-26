@@ -1,0 +1,18 @@
+{
+  "repo": "agent-md",
+  "base": "eb8c5cf453c7",
+  "fix": "99ff1ee",
+  "paths": [
+    "shared/skills/no-ai-slop/scripts"
+  ],
+  "keep_old": [
+    "shared/skills/no-ai-slop/scripts"
+  ],
+  "old_tests": [
+    [
+      "shared/skills/no-ai-slop/scripts/test_prose_check.py",
+      "-k",
+      "not emphasis_and_quotes"
+    ]
+  ]
+}

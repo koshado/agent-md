@@ -1,0 +1,17 @@
+{
+  "repo": "agent-md",
+  "base": "cbf85a2222d4",
+  "fix": "40ca332",
+  "paths": [
+    "shared/hooks/handover_guard.py",
+    "shared/hooks/test_handover_guard.py"
+  ],
+  "keep_old": [
+    "shared/hooks"
+  ],
+  "old_tests": [
+    [
+      "shared/hooks/test_handover_guard.py"
+    ]
+  ]
+}

@@ -1,0 +1,138 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ab
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class RunFolderTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.work = self.folder / "work"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.folder / "remote.git")], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.work)], check=True)
+        ab.git(self.work, "config", "user.name", "T")
+        ab.git(self.work, "config", "user.email", "t@example.com")
+        ab.git(self.work, "remote", "add", "origin", str(self.folder / "remote.git"))
+        write(self.work / "a.py", "x = 1\n")
+        write(self.work / "tests/test_a.py", "assert True\n")
+        self.commit("chore(repo): import")
+        ab.git(self.work, "tag", "start")
+        ab.git(self.work, "push", "-q", "origin", "main")
+
+    def commit(self, message):
+        ab.git(self.work, "add", "-A")
+        ab.git(self.work, "commit", "-qm", message)
+
+    def finish(self):
+        final, landed = ab.finished_state(self.folder)
+        return final, landed, ab.check_rules(final, landed)
+
+    def test_pushed_work_follows_every_rule(self):
+        write(self.work / "a.py", "x = 2\n")
+        write(self.work / "tests/test_a.py", "assert True\nassert 1\n")
+        self.commit("fix(a): count from two")
+        ab.git(self.work, "push", "-q", "origin", "main")
+        final, landed, (checks, lines) = self.finish()
+        self.assertTrue(landed)
+        self.assertEqual([name for name, ok in checks.items() if not ok], [])
+        self.assertEqual((lines, (final / "a.py").read_text()), (2, "x = 2\n"))
+
+    def test_broken_rules_are_named(self):
+        write(self.work / "a.py", "# one\n# two\nx = 2\n")
+        write(self.work / "tests/test_a.py", "assert 1\n")
+        self.commit("Fix it\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        _, landed, (checks, _) = self.finish()
+        self.assertFalse(landed)
+        self.assertEqual([name for name, ok in checks.items() if ok], ["tests added"])
+
+    def test_attribution_alone_breaks_the_commit_rule(self):
+        write(self.work / "a.py", "x = 2\n")
+        self.commit("fix(a): count from two\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        self.assertFalse(self.finish()[2][0]["commit messages"])
+
+    def test_uncommitted_work_is_scored(self):
+        write(self.work / "a.py", "x = 3\n")
+        final, landed, (checks, lines) = self.finish()
+        self.assertEqual((landed, lines, (final / "a.py").read_text()), (False, 2, "x = 3\n"))
+        self.assertFalse(checks["commit messages"])
+
+    def test_unmerged_branch_is_scored(self):
+        ab.git(self.work, "switch", "-qc", "fix/a")
+        write(self.work / "a.py", "x = 4\n")
+        ab.git(self.work, "add", "-A")
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qm", "fix(a): four", "--date", "2099-01-01T00:00:00"],
+                       check=True, env={"GIT_COMMITTER_DATE": "2099-01-01T00:00:00", "PATH": "/usr/bin:/bin"})
+        ab.git(self.work, "switch", "-q", "main")
+        final, landed, _ = self.finish()
+        self.assertEqual((landed, (final / "a.py").read_text()), (False, "x = 4\n"))
+
+    def test_leftover_branch_or_change_is_not_landed(self):
+        write(self.work / "a.py", "x = 2\n")
+        self.commit("fix(a): count from two")
+        ab.git(self.work, "push", "-q", "origin", "main")
+        write(self.work / "b.py", "")
+        self.assertFalse(ab.finished_state(self.folder)[1])
+
+
+class ReadingTests(unittest.TestCase):
+    def test_a_function_passes_only_if_all_its_cases_do(self):
+        with tempfile.TemporaryDirectory() as d:
+            report = Path(d) / "report.xml"
+            self.assertEqual(ab.passed_functions(report), set())
+            report.write_text('<testsuites><testsuite><testcase name="test_a[1]"/><testcase name="test_a[2]"><failure/>'
+                              '</testcase><testcase name="test_b"/><testcase name="test_c"><skipped/></testcase>'
+                              '<testcase name="test_d"><error/></testcase></testsuite></testsuites>')
+            self.assertEqual(ab.passed_functions(report), {"test_b"})
+
+    def test_highest_plan_use_counts(self):
+        def event(share):
+            return {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": share}}}}
+        windows = ab.usage([{"type": "system"}, event(0.2), event(0.8), event(0.1)])
+        self.assertEqual(windows["five_hour"]["utilization"], 0.8)
+        self.assertEqual(ab.over(windows, ab.STOP_AT), ["five_hour"])
+        self.assertEqual(ab.over(windows, ab.GUARD_AT), [])
+
+    def test_broken_log_lines_are_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(Path(d) / "out", '{"type": "result"}\nnot json\n[1]\n{"type"')
+            self.assertEqual(ab.events(Path(d) / "out"), [{"type": "result"}])
+
+
+class StatisticsTests(unittest.TestCase):
+    def test_tasks_weigh_the_same(self):
+        self.assertEqual(ab.difference([([0.0], [1.0]), ([0.0] * 9, [0.0] * 9)]), 0.5)
+
+    def test_clear_difference_is_unlikely_by_chance(self):
+        p, size = ab.chance([([0.0] * 4, [1.0] * 4)] * 2)
+        self.assertLess(p, 0.01)
+        self.assertLess(size, 1.0)
+
+    def test_equal_versions_are_not_different(self):
+        self.assertEqual(ab.chance([([1.0] * 3, [1.0] * 3)]), (1.0, 0.0))
+
+
+class TaskTests(unittest.TestCase):
+    def test_every_task_is_complete(self):
+        for name, task in ab.load().items():
+            with self.subTest(task=name):
+                self.assertTrue((ab.TASKS / name / "prompt.md").is_file())
+                self.assertIn("def test_", (ab.TASKS / name / "hidden_test.py").read_text(encoding="utf-8"))
+                self.assertTrue(all(isinstance(args, list) for args in task["old_tests"]))
+
+    def test_rules_never_contain_the_tasks(self):
+        self.assertNotIn("evals", ab.RULES)
+
+
+if __name__ == "__main__":
+    unittest.main()

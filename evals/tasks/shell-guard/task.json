@@ -1,0 +1,14 @@
+{
+  "repo": "agent-md",
+  "base": "02f1c951fe65",
+  "fix": "d34acaa",
+  "paths": [
+    "shared/hooks/command_guard.py",
+    "shared/hooks/test_command_guard.py"
+  ],
+  "old_tests": [
+    [
+      "shared/hooks/test_command_guard.py"
+    ]
+  ]
+}
