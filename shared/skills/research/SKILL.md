@@ -3,8 +3,8 @@ name: research
 description: >
   Help the user with their own research: discuss ideas, find and read papers, sharpen
   the gap and the problem statement, shape the method, plan and read experiments,
-  check claims, write up. Use whenever the user works on a research question, paper
-  or thesis. Not for ordinary code changes or a quick fact.
+  check claims, write up. Start only when the user types /research. Not for ordinary
+  code changes or a quick fact.
 disable-model-invocation: true
 ---
 
