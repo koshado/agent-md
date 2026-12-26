@@ -64,4 +64,4 @@ reviews and field checks.
   bias AI agents and reviewers.
 
 ---
-*Maintenance: when a mistake class repeats across reviews or field checks, add a one-line rule here.*
+*Maintenance: when a mistake repeats, add a test, hook or gate check that catches it. Add a line here only if none can.*
