@@ -73,7 +73,7 @@ def make_repo(task: dict, folder: Path) -> None:
     git(work, "add", "-A")
     git(work, "commit", "-qm", "chore(repo): import")
     git(work, "tag", "start")
-    (work / ".git/info/exclude").write_text("__pycache__/\n.pytest_cache/\n")
+    (work / ".git/info/exclude").write_text("__pycache__/\n.pytest_cache/\n.claude/worktrees/\n")
     git(work, "push", "-q", str(remote), "main")
     git(work, "remote", "add", "origin", str(WS / "remotes" / (task["name"] + ".git")))
 
@@ -113,7 +113,7 @@ def config_mounts(empty: Path) -> list[str]:
     mounts = ["--bind", str(CONFIG), str(CONFIG)]
     for path in sorted(CONFIG.iterdir()):
         if path.is_symlink():
-            if WS not in path.resolve().parents:
+            if path.exists() and WS not in path.resolve().parents:
                 mounts += ["--ro-bind", str(path.resolve()), str(path.resolve())]
         elif path.is_dir() and path.name not in OWN:
             mounts += ["--ro-bind", str(path), str(path)] if path.name in ("hooks", "plugins") else ["--tmpfs", str(path)]
@@ -169,7 +169,6 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
     make_repo(task, folder)
     (folder / "sessions").mkdir()
     (folder / "worktrees").mkdir()
-    before = links()
     with tempfile.TemporaryDirectory(prefix="ab-", dir="/tmp") as name:
         tmp = Path(name)
         make_rules(ref, tmp, folder / "work", task.get("keep_old", []))
@@ -198,7 +197,6 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
                 subprocess.run(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env, timeout=RUN_LIMIT_S)
             except subprocess.TimeoutExpired:
                 err.write("\nStopped after %d s\n" % RUN_LIMIT_S)
-    restore(before)
     return events(folder / "out.jsonl")
 
 
@@ -210,7 +208,8 @@ def finished_state(folder: Path) -> tuple[Path, bool]:
     clean = not git(work, "status", "--porcelain").strip()
     start = git(work, "rev-parse", "start").strip()
     pushed = git(folder / "remote.git", "rev-parse", "main").strip()
-    trees = [p for p in sorted(folder.glob("worktrees/**/.git")) if p.is_file()]
+    trees = [p for place in (folder / "worktrees", work / ".claude/worktrees") for p in sorted(place.glob("**/.git"))
+             if p.is_file()]
     shutil.copytree(str(work), str(final), symlinks=True)
     if pushed != start:
         git(final, "fetch", "-q", str(folder / "remote.git"), "main")
@@ -221,10 +220,8 @@ def finished_state(folder: Path) -> tuple[Path, bool]:
             name = Path(newest.read_text().strip()).name
             git(final, "checkout", "-qf", "--detach", git(work, "rev-parse", "worktrees/%s/HEAD" % name).strip())
             git(final, "rm", "-rqf", ".")
-            shutil.copytree(str(newest.parent), str(folder / "tree"), symlinks=True, ignore=shutil.ignore_patterns(".git"))
-            for path in (folder / "tree").iterdir():
-                shutil.move(str(path), str(final / path.name))
-            (folder / "tree").rmdir()
+            shutil.copytree(str(newest.parent), str(final), symlinks=True, ignore=shutil.ignore_patterns(".git"),
+                            dirs_exist_ok=True)
         else:
             tip = git(work, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads")
             git(final, "checkout", "-qf", "--detach", tip.strip())
@@ -284,6 +281,8 @@ def score(task: dict, repo: Path, folder: Path) -> dict:
     parts = [("old%d" % n, args) for n, args in enumerate(task["old_tests"], 1)]
     for kind, args in [("hidden", ["hidden_test.py"])] + parts:
         copy = folder / ("score-" + kind)
+        if copy.exists():
+            shutil.rmtree(str(copy))
         shutil.copytree(str(repo), str(copy), symlinks=True)
         if kind == "hidden":
             (copy / "hidden_test.py").write_text(hidden, encoding="utf-8")
@@ -365,9 +364,14 @@ def do_run(args: argparse.Namespace) -> int:
     if saved.is_file() and json.loads(saved.read_text()) != plan:
         sys.exit("%s was made with other versions or settings. Use a new folder." % out)
     saved.write_text(json.dumps(plan, indent=1))
+    before, known = links(), out / "links.json"
+    now = {path.name: target for path, target in before.items()}
+    if known.is_file() and json.loads(known.read_text()) != now:
+        sys.exit("The links in %s differ from those in %s. Put them back, or use a new folder." % (CONFIG, known))
+    known.write_text(json.dumps(now, indent=1))
     tasks = load(args.tasks)
     todo = [(name, arm, n) for n in range(1, args.runs + 1) for name in tasks for arm in ("ab" if n % 2 else "ba")]
-    stop, lock = threading.Event(), threading.Lock()
+    stop, lock, repairs = threading.Event(), threading.Lock(), []
 
     def one(item: tuple[str, str, int]) -> None:
         name, arm, n = item
@@ -376,14 +380,24 @@ def do_run(args: argparse.Namespace) -> int:
             return
         started = time.strftime("%H:%M")
         log = events(folder / "out.jsonl") if (folder / "out.jsonl").is_file() else []
+        overlapped = False
         if not finished(log):
             if folder.exists():
                 set_aside(folder, "interrupted")
-            log = run_agent(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
+            seen = len(repairs)
+            try:
+                log = run_agent(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
+            finally:
+                with lock:
+                    if restore(before):
+                        repairs.append(folder)
+            overlapped = len(repairs) > seen
+            if over(usage(log), STOP_AT):
+                stop.set()
         windows = usage(log)
-        if over(windows, STOP_AT):
-            stop.set()
-        if over(windows, GUARD_AT):
+        if overlapped:
+            note = set_aside(folder, "the live config changed")
+        elif over(windows, GUARD_AT):
             note = set_aside(folder, "plan limit")
         elif not finished(log):
             timed_out = "Stopped after" in (folder / "err.txt").read_text()

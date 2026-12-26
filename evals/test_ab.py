@@ -81,6 +81,7 @@ class RunFolderTests(unittest.TestCase):
         self.assertEqual((landed, (final / "a.py").read_text()), (False, "x = 4\n"))
 
     def test_work_left_in_a_worktree_is_scored(self):
+        write(self.work / "tests/__pycache__/test_a.pyc", "")
         tree = self.folder / "worktrees/t/src/repo"
         ab.git(self.work, "worktree", "add", "-qb", "fix/a", str(tree))
         write(tree / "a.py", "x = 5\n")
@@ -88,7 +89,19 @@ class RunFolderTests(unittest.TestCase):
         final, landed, (_, lines) = self.finish()
         self.assertEqual((landed, lines, (final / "a.py").read_text()), (False, 2, "x = 5\n"))
         self.assertFalse((final / "tests/test_a.py").exists())
+        self.assertFalse((final / "tests/tests").exists())
         self.assertEqual(self.finish()[2][1], 2)
+
+    def test_scoring_works_again_after_an_interruption(self):
+        tasks = self.folder / "tasks"
+        write(tasks / "t/hidden_test.py", "def test_x():\n    assert open('a.py').read() == 'x = 1\\n'\n")
+        self.addCleanup(setattr, ab, "TASKS", ab.TASKS)
+        ab.TASKS = tasks
+        write(self.folder / "score-hidden/old", "")
+        write(self.folder / "score-old1/old", "")
+        found = ab.score({"name": "t", "old_tests": [["tests/test_a.py", "--co"]]}, self.work, self.folder)
+        self.assertEqual((found["hidden"], found["passed"]), (1.0, ["test_x"]))
+        self.assertEqual(list(self.folder.glob("score-*")), [])
 
     def test_leftover_branch_or_change_is_not_landed(self):
         write(self.work / "a.py", "x = 2\n")
@@ -142,6 +155,10 @@ class LiveConfigTests(unittest.TestCase):
         self.assertEqual(ab.links(), before)
         self.assertEqual([p.read_text() for p in self.config.glob("CLAUDE.md.changed*")], ["changed"])
         self.assertFalse(ab.restore(before))
+
+    def test_a_link_to_nothing_is_not_mounted(self):
+        (self.config / "gone").symlink_to("/no/such/file")
+        self.assertNotIn("/no/such/file", ab.config_mounts(Path("/empty")))
 
     def test_only_loose_files_stay_writable(self):
         for name in ("hooks", "file-history", "projects"):
