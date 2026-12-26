@@ -22,6 +22,10 @@ the answer. Help with the step they are on, and don't add process they didn't as
   result, the few steps only they can do. They must be able to explain and defend every choice without you.
 
 ## The steps
+**First, agree on the tasks.** Before you start a new or vague piece of work, settle with the user the question, what would
+answer it and the first tasks. Ask only what changes one of those, each with your pick, and start after their yes. Skip this
+when the request already says it.
+
 **1. Ideas and reading.** Start from what should be possible or understood and isn't, not from a venue or a list of gaps in
 recent papers. Ask what an idea is for until the goal behind it is clear. Suggest a few papers, each with what it would
 settle. Read the closest ones in full and skim the rest; for more than about five, use agents with `references/reader.md`.
