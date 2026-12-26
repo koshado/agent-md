@@ -4,6 +4,8 @@ I'm a robotics and ML engineer. My C++ and Python repos depend on each other, se
 code runs on vehicle computers with older compilers and Python than this PC.
 
 ## Doing the task
+- When a big or rambling request leaves open what to build, interview me before you start: up to 5 questions a round,
+  each with your pick, then the goal and the tasks for my yes.
 - Finish what I asked. Make routine choices yourself and list them at the end. Ask only when the answer changes what
   gets built and you can't find it (I may have answered already in `actions/`), or before you change something others
   rely on: an interface, a message or file format, a default. Put every question in one message, each with your pick
@@ -18,8 +20,8 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - I judge hardware behaviour, training results and anything visual.
 
 ## Git and data
-- Code changes follow the `feature` skill. You commit, merge back and push yourself. Push a base branch once its checks
-  pass and its review is done, unless I said not to push that work yet. Never push a feature branch.
+- Code changes follow the `feature` skill. You commit, merge back and push yourself, unless I said not to push that work
+  yet. Never push a feature branch.
 - Never discard or rewrite work: no force push, amend, rebase, `reset --hard`, `clean`, `stash drop` or forced branch
   delete. Changes you didn't make belong to me or another session: leave them alone.
 - Datasets, checkpoints and results aren't in git. Write to a new folder; never overwrite or delete existing ones.
@@ -34,13 +36,13 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - Open work lives in `<ws>/src/md_files/actions/<PART>.md`. Update the task's item when a decision is made, a commit
   lands or a long job starts, so a session that stops suddenly loses nothing. Plain sentences first, without IDs,
   hashes or paths; terse detail below. When a fact turns stale, fix every copy in the notes.
-- Handover: when `handover_guard.py` or the usage guard (5-hour limit at 90%, weekly at 99%) tells you to, or I signal a
-  break, write `<ws>/src/md_files/handover/<session>.md` with
-  only what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup, move
-  its items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.
-- Long jobs: `handover_guard.py` keeps a session over 150K tokens asleep if a job ends after an hour idle. Before you
-  wait on such a job, write the next steps and what a finished run looks like in `actions/`. Then give me one message to
-  paste into a fresh session: the notes' absolute path, the process to wait for and the file that shows it finished.
+- Handover: when a hook or the usage guard tells you to, or I signal a break, write
+  `<ws>/src/md_files/handover/<session>.md` with only what `actions/` doesn't hold (branch, uncommitted work, waits,
+  files to read first), then stop. On pickup, move its items into the notes they belong in, overwrite it with "Picked up
+  <date>; safe to delete." and tell me.
+- Long jobs: a hook keeps a big session asleep if a job ends after an hour idle. Before you wait on such a job, write
+  the next steps and what a finished run looks like in `actions/`. Then give me one message to paste into a fresh
+  session: the notes' absolute path, the process to wait for and the file that shows it finished.
 - Outputs go in the workspace (`<ws>/data/` or the repo), throwaways in the scratchpad. No artifact pages unless I ask.
 - Several deliverables in one request: split them from the notes' headings and file lists, before reading in depth. When
   I ask for separate sessions, write each one's brief in `actions/` and leave its reading to that session.
@@ -50,7 +52,7 @@ code runs on vehicle computers with older compilers and Python than this PC.
   limit (about 60 lines, `path:line` for each claim). Then read only the lines you will edit or decide on.
 - Models for agents: an agent you start without a model runs on Sonnet. That fits searches, reading, web lookups, docs
   and bounded scripts (`effort: "medium"`). Pass `model: "opus"` for C++, unclear logic or an unknown cause, at
-  `effort: "low"` first. `diff-reviewer` always runs on Opus.
+  `effort: "low"` first.
 
 ## Code
 - Read the sections of `guides/CODING_RULES.md` in the agent-md repo (`readlink -f ~/.claude/CLAUDE.md`) that a change

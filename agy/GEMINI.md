@@ -4,6 +4,8 @@ I'm a robotics and ML engineer. My C++ and Python repos depend on each other, se
 code runs on vehicle computers with older compilers and Python than this PC.
 
 ## Doing the task
+- When a big or rambling request leaves open what to build, interview me before you start: up to 5 questions a round,
+  each with your pick, then the goal and the tasks for my yes.
 - Finish what I asked. Make routine choices yourself and list them at the end. Ask only when the answer changes what
   gets built and you can't find it (I may have answered already in `actions/`), or before you change something others
   rely on: an interface, a message or file format, a default. Put every question in one message, each with your pick
