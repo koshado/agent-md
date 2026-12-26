@@ -134,6 +134,40 @@ class ReadingTests(unittest.TestCase):
             write(Path(d) / "out", '{"type": "result"}\nnot json\n[1]\n{"type"')
             self.assertEqual(ab.events(Path(d) / "out"), [{"type": "result"}])
 
+    def test_duration_sums_every_result_event(self):
+        log = [{"type": "assistant"}, {"type": "result", "duration_ms": 600000}, {"type": "result", "duration_ms": 60000}]
+        self.assertAlmostEqual(ab.duration_minutes(log), 11.0)
+
+    def test_score_subcommand_rescores_only_finished_non_void_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tasks = root / "tasks"
+            write(tasks / "t/task.json", '{"repo": "r", "base": "a", "fix": "b", "old_tests": []}')
+            write(tasks / "t/hidden_test.py", "def test_x():\n    pass\n")
+            out = root / "out"
+            write(out / "plan.json", '{"a": "11111111", "b": "22222222", "claude": "test"}')
+            ok_log = '{"type": "result", "is_error": false, "duration_ms": 120000}\n'
+            write(out / "t/a1/out.jsonl", ok_log)
+            write(out / "t/b1/out.jsonl", ok_log)
+            write(out / "t/a2.void1/out.jsonl", ok_log)
+            write(out / "t/b2/out.jsonl", '{"type": "result", "is_error": true}\n')
+            seen = []
+            def fake_measure(task, folder, log):
+                seen.append(folder.name)
+                return {"solved": True, "hidden": 1.0, "passed": ["test_x"], "old_tests": True,
+                        "checks": {"merged and pushed": True}, "rules": 1.0, "lines": 2,
+                        "cost": 1.0, "output": 100, "minutes": ab.duration_minutes(log)}
+            self.addCleanup(setattr, ab, "TASKS", ab.TASKS)
+            self.addCleanup(setattr, ab, "measure", ab.measure)
+            ab.TASKS, ab.measure = tasks, fake_measure
+            args = ab.argparse.Namespace(out=str(out), tasks=None, jobs=1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ab.do_score(args), 0)
+            self.assertEqual(sorted(seen), ["a1", "b1"])
+            self.assertTrue((out / "t/a1/result.json").is_file())
+            self.assertFalse((out / "t/a2.void1/result.json").exists())
+            self.assertFalse((out / "t/b2/result.json").exists())
+
 
 class LiveConfigTests(unittest.TestCase):
     def setUp(self):

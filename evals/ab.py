@@ -33,7 +33,7 @@ HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".gemini", HOME / ".config/gh"
           *(p for p in sorted(HOME.glob(".claude*")) if p != CONFIG)]
 CACHES = [HOME / ".config/matplotlib", HOME / ".cache/matplotlib"]
 SECRETS = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN")
-STOP_AT = {"five_hour": 0.75, "seven_day": 0.90}
+STOP_AT = {"five_hour": 0.65, "seven_day": 0.90}
 GUARD_AT = {"five_hour": 0.85, "seven_day": 0.99}
 RUN_LIMIT_S = 3600
 SCORE_LIMIT_S = 300
@@ -308,6 +308,11 @@ def score(task: dict, repo: Path, folder: Path) -> dict:
             "solved": len(passed) == total and old_pass}
 
 
+def duration_minutes(log: list[dict]) -> float:
+    """Total duration across every result event in a session log, in minutes."""
+    return sum(e.get("duration_ms", 0) for e in log if e.get("type") == "result") / 60000
+
+
 def measure(task: dict, folder: Path, log: list[dict]) -> dict:
     final, landed = finished_state(folder)
     checks, lines = check_rules(final, landed)
@@ -316,7 +321,7 @@ def measure(task: dict, folder: Path, log: list[dict]) -> dict:
     calls = [b["name"] for e in log if e.get("type") == "assistant" for b in e["message"]["content"] if b["type"] == "tool_use"]
     return dict(score(task, final, folder), checks=checks, rules=sum(checks.values()) / len(checks), lines=lines,
                 cost=result["total_cost_usd"], output=sum(m["outputTokens"] for m in models.values()),
-                minutes=result["duration_ms"] / 60000, models=sorted(models), agents=calls.count("Agent"),
+                minutes=duration_minutes(log), models=sorted(models), agents=calls.count("Agent"),
                 usage={name: w["utilization"] for name, w in usage(log).items()}, reply=result.get("result", ""))
 
 
@@ -500,24 +505,48 @@ def do_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def do_score(args: argparse.Namespace) -> int:
+    """Score finished runs from their saved logs and repos without starting any agent."""
+    out = Path(args.out).resolve()
+    tasks = load(args.tasks)
+    folders = [p.parent for p in sorted(out.glob("*/[ab]*/out.jsonl"))
+               if ".void" not in p.parent.name and p.parent.parent.name in tasks]
+
+    def one(folder: Path) -> tuple[str, str, dict | None]:
+        name, log = folder.parent.name, events(folder / "out.jsonl")
+        if not finished(log):
+            return name, folder.name, None
+        found = measure(dict(tasks[name], name=name), folder, log)
+        (folder / "result.json").write_text(json.dumps(found, indent=1))
+        return name, folder.name, found
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for name, run_id, found in pool.map(one, folders):
+            if found is not None:
+                print("%-14s %-4s hidden %3.0f%%  rules %3.0f%%  $%.2f  %.1f min" % (
+                    name, run_id, 100 * found["hidden"], 100 * found["rules"], found["cost"], found["minutes"]), flush=True)
+    return do_report(args)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="test the tasks themselves; starts no agent")
     run = commands.add_parser("run", help="run the tasks with versions a and b")
+    rescore = commands.add_parser("score", help="re-score finished runs without starting agents")
     report = commands.add_parser("report", help="print the tables of a finished run")
-    for sub in (run, report):
+    for sub in (run, rescore, report):
         sub.add_argument("out", help="results folder")
     run.add_argument("--a", default="main", help="commit or branch of agent-md (default: main)")
     run.add_argument("--b", required=True, help="commit or branch to compare with it")
     run.add_argument("--runs", type=int, default=3, help="runs per task and version (default: 3)")
     run.add_argument("--model", help="default: the one in your settings")
     run.add_argument("--effort", help="default: the one in your settings")
-    for sub, jobs in ((check, 4), (run, 3)):
+    for sub, jobs in ((check, 4), (run, 2), (rescore, 4)):
         sub.add_argument("--tasks", nargs="+", metavar="TASK")
         sub.add_argument("--jobs", type=int, default=jobs, help="how many at once (default: %d)" % jobs)
     args = parser.parse_args()
-    return {"check": do_check, "run": do_run, "report": do_report}[args.command](args)
+    return {"check": do_check, "run": do_run, "score": do_score, "report": do_report}[args.command](args)
 
 
 if __name__ == "__main__":
