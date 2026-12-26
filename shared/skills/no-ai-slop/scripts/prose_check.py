@@ -9,7 +9,9 @@ import argparse
 import json
 import re
 import sys
+from bisect import bisect_right
 from collections import Counter, namedtuple
+from itertools import accumulate
 from pathlib import Path
 
 Sentence = namedtuple("Sentence", "text words line")
@@ -99,14 +101,14 @@ PHRASES = {label: re.compile(rf"\b(?:{pattern})\b", re.I) for label, pattern in 
     ("at its core, what matters", r"at (?:its|their) (?:core|heart)|what (?:really |truly )?matters"),
     ("takeaway", r"take-?aways?"),
     ("could potentially", r"(?:could|may|might) (?:potentially|possibly|perhaps|arguably)"),
-    ("it is not X, it is Y", r"it(?: is|'s) not[^.;]*[.;,] (?:it(?: is|'s)|but)"),
+    ("it is not X, it is Y", r"it(?: is|['’]s) not\b[^.;]*[.;,] it(?: is|['’]s)"),
     ("pave the way, open the door", r"pav\w+ the way|open\w* the door"),
     ("play a role", r"play\w* an? (?:[\w-]+ )?role"),
     ("not only X but Y", r"not (?:only|just|merely)\b[^.]{0,120}\bbut"),
-    ("serve as, stand as", r"(?:serv|stand)(?:s|e|es|ing)? as"),
+    ("serve as, stand as", r"(?:serv(?:es?|ed|ing)|stand(?:s|ing)?|stood) as"),
     ("..., underscoring that", r"(?<=, )(?:thus |thereby )?(?:highlight|underscor|reflect|showcas|demonstrat|"
                                r"emphasi[sz]|illustrat|suggest|indicat)ing"),
-    ("a, b and c", r"[\w-]+, [\w-]+,? and [\w-]+"),
+    ("a, b and c", rf"(?!(?:{'|'.join(LINKS)}),)[\w-]+, [\w-]+,? and [\w-]+"),
     ("important to note", r"(?:important|interesting) to note|worth (?:noting|mentioning)"),
     ("demonstrate the effectiveness", r"(?:demonstrat|show|highlight|validat)\w* the (?:effectiveness|efficacy|"
                                       r"potential|importance|superiority)"),
@@ -344,10 +346,14 @@ def overused(rates, total, ranges):
 
 
 def phrase_uses(blocks):
-    """Sentences that hold each stock phrase, once per use, and the number of words in all of them."""
-    sentences = [s for b in blocks for s in b.sentences]
-    uses = {k: [s for s in sentences for _ in p.finditer(s.text)] for k, p in PHRASES.items()}
-    return uses, sum(len(s.words) for s in sentences)
+    """Sentence in which each use of each stock phrase starts, and the number of words in `blocks`."""
+    uses = {k: [] for k in PHRASES}
+    for b in blocks:
+        text = " ".join(s.text for s in b.sentences)
+        starts = list(accumulate((len(s.text) + 1 for s in b.sentences[:-1]), initial=0))
+        for k, p in PHRASES.items():
+            uses[k] += [b.sentences[bisect_right(starts, m.start()) - 1] for m in p.finditer(text)]
+    return uses, sum(len(s.words) for b in blocks for s in b.sentences)
 
 
 def stock(uses, total, ranges):
