@@ -236,9 +236,128 @@ class TaskTests(unittest.TestCase):
             root = Path(d)
             work = root / "work"
             write(work / "shared/hooks/handover_guard.py", "old copy\n")
-            ab.make_rules("HEAD", root, work, ["shared/hooks/handover_guard.py"])
+            write(work / "shared/hooks/command_guard.py", "old guard\n")
+            ab.make_rules("HEAD", root, work, [
+                "shared/hooks/handover_guard.py",
+                ["agy/personal-workflow/hooks/command_guard.py", "shared/hooks/command_guard.py"],
+            ])
             self.assertEqual((root / "rules/shared/hooks/handover_guard.py").read_text(), "old copy\n")
+            self.assertEqual((root / "rules/agy/personal-workflow/hooks/command_guard.py").read_text(), "old guard\n")
             self.assertTrue((root / "rules/shared/hooks/test_handover_guard.py").is_file())
+            self.assertTrue((root / "agy-plugins/personal-workflow").is_symlink())
+
+    def test_agy_log_parsing_and_quota(self):
+        log = [
+            {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
+            {"event": "step_update", "step_update": {"state": "ACTIVE", "tool_name": "invoke_subagent"}},
+            {"event": "step_update", "step_update": {"state": "DONE", "tool_name": "invoke_subagent"}},
+            {"event": "result", "result": {"status": "SUCCESS", "duration_seconds": 90.0,
+                                           "usage": {"output_tokens": 420}, "response": "done"}},
+            {"event": "quota", "windows": {"five_hour": {"utilization": 0.4}, "seven_day": {"utilization": 0.1}}},
+        ]
+        self.assertTrue(ab.is_agy(log))
+        self.assertTrue(ab.finished(log))
+        self.assertAlmostEqual(ab.duration_minutes(log), 1.5)
+        self.assertEqual(ab.usage(log)["five_hour"]["utilization"], 0.4)
+        self.assertFalse(ab.finished([{"event": "result", "result": {"status": "ERROR"}}]))
+
+        sample = (
+            "Quota:\n"
+            "Gemini Models          Weekly Limit Remaining     94%   2026-12-28 11:00 +08\n"
+            "Gemini Models          Five Hour Limit Remaining  80%   2026-12-26 17:42 +08\n"
+            "Claude and GPT models  Weekly Limit Remaining     44%   2026-12-26 18:07 +08\n"
+            "Claude and GPT models  Five Hour Limit Remaining  100%\n"
+        )
+        self.assertEqual(ab.parse_agy_usage(sample, "gemini-4-neon-medium"),
+                         {"seven_day": {"utilization": 0.06}, "five_hour": {"utilization": 0.2}})
+        self.assertEqual(ab.parse_agy_usage(sample, "claude-opus-5-5-high"),
+                         {"seven_day": {"utilization": 0.56}, "five_hour": {"utilization": 0.0}})
+
+    def test_measure_supports_agy_logs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tasks = root / "tasks"
+            write(tasks / "t/hidden_test.py", "def test_x():\n    assert open('a.py').read() == 'x = 2\\n'\n")
+            folder = root / "run"
+            work = folder / "work"
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(folder / "remote.git")], check=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+            ab.git(work, "config", "user.name", "T")
+            ab.git(work, "config", "user.email", "t@example.com")
+            ab.git(work, "remote", "add", "origin", str(folder / "remote.git"))
+            write(work / "a.py", "x = 1\n")
+            ab.git(work, "add", "-A")
+            ab.git(work, "commit", "-qm", "chore(repo): import")
+            ab.git(work, "tag", "start")
+            ab.git(work, "push", "-q", "origin", "main")
+            write(work / "a.py", "x = 2\n")
+            write(work / "test_a.py", "def test_ok():\n    assert True\n")
+            ab.git(work, "add", "-A")
+            ab.git(work, "commit", "-qm", "fix(a): set two")
+            ab.git(work, "push", "-q", "origin", "main")
+            self.addCleanup(setattr, ab, "TASKS", ab.TASKS)
+            ab.TASKS = tasks
+            log = [
+                {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
+                {"event": "step_update", "step_update": {"state": "DONE", "tool_name": "invoke_subagent"}},
+                {"event": "result", "result": {"status": "SUCCESS", "duration_seconds": 120.0,
+                                               "usage": {"output_tokens": 500}, "response": "ok"}},
+                {"event": "quota", "windows": {"five_hour": {"utilization": 0.25}}},
+            ]
+            found = ab.measure({"name": "t", "old_tests": []}, folder, log)
+            self.assertEqual((found["solved"], found["models"], found["agents"], found["output"], found["cost"]),
+                             (True, ["gemini-4-neon-medium"], 1, 500, 0.0))
+            self.assertAlmostEqual(found["minutes"], 2.0)
+            self.assertEqual(found["usage"], {"five_hour": 0.25})
+
+    def test_run_agy_strips_parent_env_and_appends_quota(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tasks = root / "tasks"
+            write(tasks / "t/prompt.md", "do it\n")
+            folder = root / "run"
+            captured = {}
+
+            def fake_make_repo(task, target):
+                (target / "work").mkdir(parents=True)
+                (target / "remote.git").mkdir(parents=True)
+
+            def fake_make_rules(ref, tmp, work, old):
+                for sub in ("rules", "agy-skills", "agy-plugins"):
+                    (tmp / sub).mkdir(parents=True)
+
+            def fake_run(cmd, **kwargs):
+                captured["cmd"] = cmd
+                captured["env"] = kwargs["env"]
+                kwargs["stdout"].write('{"event": "result", "result": {"status": "SUCCESS", "duration_seconds": 30}}\n')
+
+            orig_run = ab.subprocess.run
+            old_env = {k: ab.os.environ.get(k) for k in ("ANTIGRAVITY_CSRF_TOKEN", "AGY_ACCOUNT", "CLAUDE_TEST", "GH_TOKEN")}
+            ab.os.environ.update({"ANTIGRAVITY_CSRF_TOKEN": "tok", "AGY_ACCOUNT": "acc", "CLAUDE_TEST": "1", "GH_TOKEN": "gh"})
+            for name, val in (("TASKS", tasks), ("make_repo", fake_make_repo), ("make_rules", fake_make_rules),
+                              ("agy_usage", lambda model=None: {"five_hour": {"utilization": 0.2}})):
+                self.addCleanup(setattr, ab, name, getattr(ab, name))
+                setattr(ab, name, val)
+            self.addCleanup(setattr, ab.subprocess, "run", orig_run)
+            ab.subprocess.run = fake_run
+            def restore_env():
+                for k, v in old_env.items():
+                    if v is None:
+                        ab.os.environ.pop(k, None)
+                    else:
+                        ab.os.environ[k] = v
+            self.addCleanup(restore_env)
+
+            log = ab.run_agy({"name": "t"}, "HEAD", folder, ["--model", "gemini-4-neon-medium"])
+            for key in ("ANTIGRAVITY_CSRF_TOKEN", "AGY_ACCOUNT", "CLAUDE_TEST", "GH_TOKEN"):
+                self.assertNotIn(key, captured["env"])
+            self.assertIn("--ro-bind", captured["cmd"])
+            self.assertEqual(ab.usage(log), {"five_hour": {"utilization": 0.2}})
+            ab.subprocess.run = orig_run
+
+            plan = ab.make_plan(ab.argparse.Namespace(a="HEAD", b="HEAD", harness="agy", model="gemini-4-neon-medium", effort=None))
+            self.assertEqual(plan["harness"], "agy")
+            self.assertIn("Antigravity CLI", plan["tool"])
 
 
 if __name__ == "__main__":
