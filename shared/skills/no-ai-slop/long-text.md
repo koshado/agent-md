@@ -88,7 +88,7 @@ python3 <this folder>/scripts/prose_check.py chapters/*.tex
 It reads `.tex`, `.md` and `.txt`, needs only Python, and gives the same result every time. Pass all files of one text
 together, because the common words and stock phrases are counted over all of them. For each file it prints 21 measures
 against the papers and the lines to rework. After the files it lists the stock phrases ("delve", "play a role", lists of
-three) that the text uses more than papers do, with their lines.
+three) that the text uses more than papers do, with the line where each sentence starts.
 
 1. Write the whole chapter, then run it. Rework the listed places first, then the measures marked `!`.
 2. Rework by meaning. Rewrite the paragraph instead of putting a linking word in front of a sentence. For a stock
