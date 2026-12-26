@@ -35,8 +35,8 @@ OWN = ("skills", "agents", "projects")
 HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", GEMINI, HOME / ".config/gh", HOME / ".config/Claude",
           *(p for p in sorted(HOME.glob(".claude*")) if p != CONFIG)]
 AGY_HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".config/gh", HOME / ".config/Claude",
-              *(p for p in sorted(HOME.glob(".claude*"))), GEMINI / "antigravity", GEMINI / "antigravity-ide",
-              GEMINI / "antigravity-backup", GEMINI / "logs", GEMINI / "config/projects"]
+              *dict.fromkeys([CONFIG, *sorted(HOME.glob(".claude*"))]), GEMINI / "antigravity",
+              GEMINI / "antigravity-ide", GEMINI / "antigravity-backup", GEMINI / "logs", GEMINI / "config/projects"]
 CACHES = [HOME / ".config/matplotlib", HOME / ".cache/matplotlib"]
 SECRETS = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN")
 STOP_AT = {"five_hour": 0.65, "seven_day": 0.90}
@@ -179,7 +179,8 @@ def usage(log: list[dict]) -> dict[str, dict]:
 
 def parse_agy_usage(text: str, model: str | None = None) -> dict[str, dict]:
     """Extract five_hour and seven_day utilization (0..1) from `agy usage` output."""
-    group = "Claude and GPT models" if (model or "").lower().startswith("claude") else "Gemini Models"
+    low = (model or "").lower()
+    group = "Claude and GPT models" if low.startswith(("claude", "gpt", "o1", "o3", "o4")) else "Gemini Models"
     windows: dict[str, dict] = {}
     for line in text.splitlines():
         if group not in line:
@@ -196,8 +197,12 @@ def agy_usage(model: str | None = None) -> dict[str, dict]:
     try:
         out = subprocess.run([AGY_BIN, "usage"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              universal_newlines=True, timeout=30).stdout
-        return parse_agy_usage(out, model)
-    except (OSError, subprocess.SubprocessError):
+        windows = parse_agy_usage(out, model)
+        if not windows:
+            print("WARN: could not parse quota windows from `agy usage`", file=sys.stderr, flush=True)
+        return windows
+    except (OSError, subprocess.SubprocessError) as error:
+        print("WARN: `agy usage` failed: %r" % error, file=sys.stderr, flush=True)
         return {}
 
 
@@ -231,7 +236,7 @@ def run_agy(task: dict, ref: str, folder: Path, options: list[str]) -> list[dict
             ro.append((Path("/dev/null"), GEMINI / "config/mcp_config.json"))
         extra = [arg for src, dst in ro for arg in ("--ro-bind", str(src), str(dst))]
         env = {k: v for k, v in os.environ.items()
-               if k not in SECRETS and not k.startswith("CLAUDE") and not k.startswith("AGY_")}
+               if k not in SECRETS and not k.startswith(("CLAUDE", "AGY_", "ANTIGRAVITY_"))}
         command = isolated(binds, work, network=True, hidden=AGY_HIDDEN) + extra + [
             AGY_BIN, "-p", (TASKS / task["name"] / "prompt.md").read_text(encoding="utf-8"), "--no-server",
             "--dangerously-skip-permissions", "--output-format", "stream-json", "--print-timeout", "%ds" % RUN_LIMIT_S,
@@ -270,7 +275,8 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
         extra = ["--ro-bind", str(tmp / "rules"), str(LIVE)] + (
             ["--ro-bind", str(synced), str(synced)] if synced.is_dir() else [])
         env = {k: v for k, v in os.environ.items()
-               if k not in SECRETS and (not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR")}
+               if k not in SECRETS and not k.startswith(("AGY_", "ANTIGRAVITY_"))
+               and (not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR")}
         env["DISABLE_AUTOUPDATER"] = "1"
         (tmp / "empty").touch()
         prefix = isolated(binds, work, network=True)
@@ -459,7 +465,7 @@ def make_plan(args: argparse.Namespace) -> dict:
     plan = {"a": git(AGENT_MD, "rev-parse", args.a + "^{commit}").strip(),
             "b": git(AGENT_MD, "rev-parse", args.b + "^{commit}").strip(), "options": options}
     if getattr(args, "harness", "claude") == "agy":
-        meta = Path(AGY_BIN).with_name("agy.version.json")
+        meta = Path(AGY_BIN).resolve().with_name("agy.version.json")
         ver = json.loads(meta.read_text(encoding="utf-8")).get("version", "unknown") if meta.is_file() else "unknown"
         return dict(plan, harness="agy", tool="%s (Antigravity CLI)" % ver)
     version = subprocess.run(["claude", "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout

@@ -310,6 +310,55 @@ class TaskTests(unittest.TestCase):
             self.assertAlmostEqual(found["minutes"], 2.0)
             self.assertEqual(found["usage"], {"five_hour": 0.25})
 
+    def test_run_agy_strips_parent_env_and_appends_quota(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tasks = root / "tasks"
+            write(tasks / "t/prompt.md", "do it\n")
+            folder = root / "run"
+            captured = {}
+
+            def fake_make_repo(task, target):
+                (target / "work").mkdir(parents=True)
+                (target / "remote.git").mkdir(parents=True)
+
+            def fake_make_rules(ref, tmp, work, old):
+                for sub in ("rules", "agy-skills", "agy-plugins"):
+                    (tmp / sub).mkdir(parents=True)
+
+            def fake_run(cmd, **kwargs):
+                captured["cmd"] = cmd
+                captured["env"] = kwargs["env"]
+                kwargs["stdout"].write('{"event": "result", "result": {"status": "SUCCESS", "duration_seconds": 30}}\n')
+
+            orig_run = ab.subprocess.run
+            old_env = {k: ab.os.environ.get(k) for k in ("ANTIGRAVITY_CSRF_TOKEN", "AGY_ACCOUNT", "CLAUDE_TEST", "GH_TOKEN")}
+            ab.os.environ.update({"ANTIGRAVITY_CSRF_TOKEN": "tok", "AGY_ACCOUNT": "acc", "CLAUDE_TEST": "1", "GH_TOKEN": "gh"})
+            for name, val in (("TASKS", tasks), ("make_repo", fake_make_repo), ("make_rules", fake_make_rules),
+                              ("agy_usage", lambda model=None: {"five_hour": {"utilization": 0.2}})):
+                self.addCleanup(setattr, ab, name, getattr(ab, name))
+                setattr(ab, name, val)
+            self.addCleanup(setattr, ab.subprocess, "run", orig_run)
+            ab.subprocess.run = fake_run
+            def restore_env():
+                for k, v in old_env.items():
+                    if v is None:
+                        ab.os.environ.pop(k, None)
+                    else:
+                        ab.os.environ[k] = v
+            self.addCleanup(restore_env)
+
+            log = ab.run_agy({"name": "t"}, "HEAD", folder, ["--model", "gemini-4-neon-medium"])
+            for key in ("ANTIGRAVITY_CSRF_TOKEN", "AGY_ACCOUNT", "CLAUDE_TEST", "GH_TOKEN"):
+                self.assertNotIn(key, captured["env"])
+            self.assertIn("--ro-bind", captured["cmd"])
+            self.assertEqual(ab.usage(log), {"five_hour": {"utilization": 0.2}})
+            ab.subprocess.run = orig_run
+
+            plan = ab.make_plan(ab.argparse.Namespace(a="HEAD", b="HEAD", harness="agy", model="gemini-4-neon-medium", effort=None))
+            self.assertEqual(plan["harness"], "agy")
+            self.assertIn("Antigravity CLI", plan["tool"])
+
 
 if __name__ == "__main__":
     unittest.main()
