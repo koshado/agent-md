@@ -24,9 +24,10 @@ Read by path, not linked: `guides/CODING_RULES.md` (coding rules from past mista
   own check and branch protection on GitHub are the guard there.
 - Tells auto mode that vehicles are sensitive.
 - Agents started without a model run on Sonnet. `diff-reviewer` names Opus itself.
-- Loads the mod `claude/mods/usage-guard` (change the path where this repo isn't at `/mnt/hdd/agent-md`). At 95% of the
-  5-hour or 99% of the weekly limit, each running session stops its agents, writes a handover and ends the turn. Your next
-  message lets it carry on. Idle sessions are not woken, because that would re-send their whole context.
+- Loads the mod `claude/mods/usage-guard` (change the path where this repo isn't at `/mnt/hdd/agent-md`). From 85% of
+  the 5-hour limit, no new agents start and running ones carry on. At 90% of the 5-hour or 99% of the weekly limit, each
+  running session stops its agents, writes a handover and ends the turn. Your next message lets it carry on, new agents
+  included. Idle sessions are not woken, because that would re-send their whole context.
 
 Hook setup in `~/.claude/settings.json`, under both `UserPromptSubmit` and `Stop`:
 `[ -f "$HOME/.claude/hooks/handover_guard.py" ] && python3 "$HOME/.claude/hooks/handover_guard.py" || echo '{}'`

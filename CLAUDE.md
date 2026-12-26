@@ -34,7 +34,7 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - Open work lives in `<ws>/src/md_files/actions/<PART>.md`. Update the task's item when a decision is made, a commit
   lands or a long job starts, so a session that stops suddenly loses nothing. Plain sentences first, without IDs,
   hashes or paths; terse detail below. When a fact turns stale, fix every copy in the notes.
-- Handover: when `handover_guard.py` or the usage guard (5-hour limit at 95%, weekly at 99%) tells you to, or I signal a
+- Handover: when `handover_guard.py` or the usage guard (5-hour limit at 90%, weekly at 99%) tells you to, or I signal a
   break, write `<ws>/src/md_files/handover/<session>.md` with
   only what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup, move
   its items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.

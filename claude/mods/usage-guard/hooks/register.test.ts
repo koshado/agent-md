@@ -63,6 +63,39 @@ test('no new agents start past the limit', async ($: any, on: any) => {
   expect((await $.agent.spawn(spawn)).deny).toMatch(/No new agents/)
 })
 
+test('from 85% no new agents start, but running work carries on', async ($: any, on: any) => {
+  let reading = usage(84.9, 98.9)
+  const toasts = engine(on, () => reading)
+  const spawn = { tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'general-purpose' }
+  expect((await $.agent.spawn(spawn)).deny).toBe(undefined)
+  for (const percent of [85, 89.9]) {
+    reading = usage(percent)
+    expect((await $.agent.spawn(spawn)).deny).toMatch(/already running finish/)
+    for (const call of [bash, { ...bash, agentId: 'a1' }]) {
+      const ran = await $.tool.call(call)
+      expect(ran.deny).toBe(undefined)
+      expect(ran.context).toBe(undefined)
+    }
+  }
+  expect(toasts.length).toBe(0)
+})
+
+test('at 90% the handover is asked for', async ($: any, on: any) => {
+  engine(on, () => usage(90))
+  const spawn = { tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'general-purpose' }
+  expect((await $.agent.spawn(spawn)).deny).toMatch(/Write the handover/)
+  expect((await $.tool.call({ ...bash, agentId: 'a1' })).deny).toMatch(/SubagentHandback/)
+  expect((await $.tool.call(bash)).context.join()).toMatch(/handover/)
+})
+
+test('a user message after the stop also allows new agents', async ($: any, on: any) => {
+  engine(on, () => usage(91))
+  await stopped($)
+  await $.prompt.submit({ text: 'continue anyway', wait: false, origin: { kind: 'composer' } })
+  const spawn = { tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'general-purpose' }
+  expect((await $.agent.spawn(spawn)).deny).toBe(undefined)
+})
+
 const stopped = async ($: any) => {
   for (let i = 0; i < 21; i++) await $.tool.call(bash)
   expect((await $.tool.call(bash)).deny).toMatch(/end the turn/)
