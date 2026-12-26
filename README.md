@@ -57,9 +57,10 @@ bugs that a review caught at the time.
 1. Put the idea on a branch of this repo. Test one idea at a time. Many small ones can share a branch: if the branch
    doesn't help, drop them all, otherwise take them out one by one to see which mattered.
 2. `python3 evals/ab.py run <ws>/data/agent-md-evals/<name> --b <branch>` compares it with `main` (pass `--harness agy`
-   and `--model gemini-4-neon-medium` to run on Antigravity CLI instead of Claude Code). It stops starting runs at
-   65% of the 5-hour limit or 90% of the weekly one. The same command carries on later; `score <folder>` re-scores saved
-   runs without starting new ones.
+   and `--model gemini-4-neon-medium` to run on Antigravity CLI instead of Claude Code). Above 75% of the 5-hour limit
+   (85% weekly) it tapers to one run at a time, and stops starting runs at 88% of the 5-hour limit or 90% of the weekly
+   one. Claude eval sandboxes disable `usage-guard` so runs aren't cut off at 85%. The same command carries on later;
+   `score <folder>` re-scores saved runs without starting new ones.
 3. Read `report.md` in that folder. Decide on "hidden tests passed": with seven measures, one of them often looks different
    by luck. The difference has to be larger than "chance stays under", which two equal versions reach by luck 1 time in 20.
    Compare cost and time only when the hidden tests come out equal.
