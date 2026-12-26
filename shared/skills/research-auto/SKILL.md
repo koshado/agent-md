@@ -2,7 +2,7 @@
 name: research-auto
 description: >
   Run a whole research project alone, from question to finished paper or report,
-  inside a scope the user has approved. The user starts it by typing /research-auto.
+  inside a scope the user has approved. Start only when the user types /research-auto.
   To help the user with their own research, use the research skill.
 disable-model-invocation: true
 ---
@@ -72,7 +72,7 @@ Run this at the end of every stage, and after every round of experiments. Never 
 
 1. Commit the stage's work.
 2. Send a fresh agent `references/verifier.md` with only its blanks filled in. Use a new agent each time, and pass
-   `model: "opus"`, because agents started without a model run on Sonnet.
+   `model: "opus"` in Claude Code (agents default to Sonnet) or `Gemini Neon (High)` in AGY.
 3. **PASS:** go on.
    **FIX:** check each point against the files and repair what holds, then go back to step 1. If a second repair still
    doesn't pass, stop and ask the user.

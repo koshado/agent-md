@@ -42,7 +42,8 @@ Everything only AGY uses is under `agy/`.
 | `agy/personal-workflow/` (plugin: agents, skills, hooks) | `~/.gemini/config/plugins/personal-workflow` |
 | `agy/skills/<name>` | `~/.gemini/config/skills/<name>` |
 
-`feature`, `no-ai-slop` and `handover_guard.py` are shared: the plugin links to the copies in `shared/`.
+`feature`, `no-ai-slop`, `research`, `research-auto` and `handover_guard.py` are shared: the plugin links to the copies
+in `shared/`.
 `agy/personal-workflow/hooks/command_guard.py` is AGY's `PreToolUse` guard: it denies `sudo`, `dd`, `mkfs`, destructive
 git rewrites, feature-branch pushes and AI attribution in commits, and asks (`force_ask`) on `ssh`, `sshpass`, `scp`,
 `sftp` and `rsync`.

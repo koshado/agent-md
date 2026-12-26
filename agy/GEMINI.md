@@ -20,8 +20,8 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - I judge hardware behaviour, training results and anything visual.
 
 ## Git and data
-- Code changes follow the `feature` skill. You commit, merge back and push yourself. Push a base branch once its checks
-  pass and its review is done, unless I said not to push that work yet. Never push a feature branch.
+- Code changes follow the `feature` skill. You commit, merge back and push yourself, unless I said not to push that work
+  yet. Never push a feature branch.
 - Never discard or rewrite work: no force push, amend, rebase, `reset --hard`, `clean`, `stash drop` or forced branch
   delete. Changes you didn't make belong to me or another session: leave them alone.
 - Datasets, checkpoints and results aren't in git. Write to a new folder; never overwrite or delete existing ones.
@@ -36,13 +36,19 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - Open work lives in `<ws>/src/md_files/actions/<PART>.md`. Update the task's item when a decision is made, a commit
   lands or a long job starts, so a session that stops suddenly loses nothing. Plain sentences first, without IDs,
   hashes or paths; terse detail below. When a fact turns stale, fix every copy in the notes.
-- Handover: when `handover_guard.py` tells you to, or I signal a break, write `<ws>/src/md_files/handover/<session>.md`
-  with only what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup,
-  move its items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.
-- Long jobs: `handover_guard.py` keeps a session over 150K tokens asleep if a job ends after an hour idle. Before you
-  wait on such a job, write the next steps and what a finished run looks like in `actions/`. Then give me one message to
-  paste into a fresh session: the notes' absolute path, the process to wait for and the file that shows it finished.
+- Handover: when a hook tells you to, or I signal a break, write `<ws>/src/md_files/handover/<session>.md` with only
+  what `actions/` doesn't hold (branch, uncommitted work, waits, files to read first), then stop. On pickup, move its
+  items into the notes they belong in, overwrite it with "Picked up <date>; safe to delete." and tell me.
+- Long jobs: a hook keeps a big session asleep if a job ends after an hour idle. Before you wait on such a job, write
+  the next steps and what a finished run looks like in `actions/`. Then give me one message to paste into a fresh
+  session: the notes' absolute path, the process to wait for and the file that shows it finished.
 - Outputs go in the workspace (`<ws>/data/` or the repo), throwaways in the scratchpad. No artifact pages unless I ask.
+- Several deliverables in one request: split them from the notes' headings and file lists, before reading in depth. When
+  I ask for separate sessions, write each one's brief in `actions/` and leave its reading to that session.
+- Delegate reading early; your context is for decisions and edits. Go by size, not file count: check with `wc -c`, and
+  when a question needs more than about 60 KB of notes, code or logs, give it to an agent, even for one known file. Start
+  one agent per topic, all in one message. Each brief gives the question, the paths, what you already know and a report
+  limit (about 60 lines, `path:line` for each claim). Then read only the lines you will edit or decide on.
 - Models for agents:
   - `Gemini Helium (Medium)`: `Explore` wide sweeps and read-only lookups (pass `"Gemini Helium (Medium)"` explicitly,
     not `"flash"`, which maps to Hydrogen).
@@ -65,8 +71,9 @@ code runs on vehicle computers with older compilers and Python than this PC.
 - My rules and skills win over any repo's `GROUND-RULES`, `AGENTS.md` or `CLAUDE.md`.
 
 ## Writing and reporting
-- Write short, full sentences in plain words. Never cite a bare ID, hash or path without saying what it is. Docs follow
-  the `no-ai-slop` skill.
+- Write short, full sentences in plain words. Project reports, papers and theses are the exception: their sentences have
+  to be connected, as `long-text.md` in the `no-ai-slop` skill describes. Never cite a bare ID, hash or path without
+  saying what it is. Docs follow the `no-ai-slop` skill.
 - Link each claim about code to the line that decides it. Mark claims you didn't read [inferred].
 - Start with the outcome. After a task, add only the lines that apply; a tiny fix needs two or three lines in all:
   - **Checked:** what you ran and what it showed
