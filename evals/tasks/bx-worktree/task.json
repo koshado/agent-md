@@ -1,0 +1,17 @@
+{
+  "repo": "agent-md",
+  "base": "8d32b28",
+  "fix": "e1f7798",
+  "paths": [
+    "shared/scripts/bx_gate.py",
+    "shared/scripts/test_bx_gate.py"
+  ],
+  "keep_old": [
+    "shared/scripts"
+  ],
+  "old_tests": [
+    [
+      "shared/scripts/test_bx_gate.py"
+    ]
+  ]
+}

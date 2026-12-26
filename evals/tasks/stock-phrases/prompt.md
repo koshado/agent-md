@@ -1,0 +1,13 @@
+Extend shared/skills/no-ai-slop/scripts/prose_check.py so it also checks stock AI phrases against human papers across all input files together, alongside the existing sentence measures and common-word check.
+
+- Learning (--learn): on the same long documents (>= SIZES[-1] sentences) used for common words, learn each phrase's 5%-50%-95% rate per 1000 words into profile["phrases"], and learn profile["phrase_flags"] as the 95th percentile of how many phrases each long document exceeds.
+- Threshold rule: a phrase is overused when its rate per 1000 words across all input files is strictly above the profile's 95% upper bound (index 2). If papers do use that phrase (upper bound > 0), only count it from its 3rd occurrence (count > 2); if papers never use it (upper bound == 0), count it from the 1st occurrence.
+- Phrases to cover: include single-word/stem cliches (such as delve/delving, foster, empower, streamline, harness, seamless, intricate/intricacy, meticulous, paramount, tapestry/testament/realm, transformative, pivotal, holistic, robust/robustly/robustness, leverage, utilize, facilitate, crucial, critical, essential, comprehensive, novel, enhance, ensure, additionally, furthermore/moreover) and multi-word constructions:
+  - contrast ("it is not X, it is Y", including contractions like "it's" or curly apostrophes and two-sentence forms inside the same paragraph like "It is not a filter. It is a map.", without matching plain "It is not large." or crossing paragraph breaks),
+  - "not only/just/merely X but Y" within a sentence,
+  - "play(s/ed/ing) a(n) [optional adjective] role",
+  - "serve(s/d/ing) as" / "stand(s/ing)/stood as",
+  - trailing participial clauses like ", underscoring" / ", highlighting" / ", reflecting" / ", showcasing" / ", demonstrating" (not bare participles without the preceding comma),
+  - "a, b and c" / "a, b, and c" triplets (not starting with a linking word like "However, cameras and sonar").
+- Reporting and exit code: print a summary line for stock phrases over all files, list each overused phrase with its count, expected max for this length, and deduplicated file:line locations (the line where each matching sentence starts, including for two-sentence matches), capped by --places (showing how many more locations exist when truncated). The CLI must exit 1 when the number of overused phrases exceeds profile["phrase_flags"], even if sentence measures and common words pass.
+- Compatibility: an older profile without "phrases" must not crash; print a note that stock phrases were not checked and treat the phrase check as passing. Leave papers.json alone (I will rebuild it from the corpus). Keep prose_check.py Python 3.8 compatible.

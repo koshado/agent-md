@@ -1,0 +1,10 @@
+{
+  "repo": "learning",
+  "base": "650d375",
+  "fix": "046c309",
+  "old_tests": [
+    [
+      "app/tests/test_app.py"
+    ]
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "repo": "learning",
+  "base": "d94235a",
+  "fix": "e5df8c5",
+  "old_tests": [
+    [
+      "app/tests/test_app.py",
+      "-k",
+      "waiting or run or python"
+    ],
+    [
+      "app/tests/test_app.py",
+      "-k",
+      "not (waiting or run or python or pictures_come_from_disk)"
+    ]
+  ]
+}
