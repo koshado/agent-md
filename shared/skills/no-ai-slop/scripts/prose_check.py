@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the sentences of a long text with papers written by people, and list the places to rework.
+"""Compare the sentences and wording of a long text with papers written by people, and list the places to rework.
 
 Usage: prose_check.py FILE... [--profile papers.json] [--places N], or prose_check.py --learn FOLDER --out profile.json
 """
@@ -80,6 +80,46 @@ many may might more most much must never no nor not now of often on one only or 
 second should similar since so some still such than that the their them then there therefore these they this
 those through thus to together two typically under unless until up us use used using usually very was we well
 were what when where whereas whether which while will with within without would yet""".split()
+
+PHRASES = {label: re.compile(rf"\b(?:{pattern})\b", re.I) for label, pattern in (
+    ("delve", r"delv\w+"), ("foster", r"foster\w*"), ("empower", r"empower\w*"), ("streamline", r"streamlin\w+"),
+    ("harness", r"harness\w*"), ("seamless", r"seamless\w*"), ("intricate", r"intricate\w*|intricac\w+"),
+    ("meticulous", r"meticulous\w*"), ("paramount", r"paramount"),
+    ("tapestry, testament, realm", r"tapestry|testament|realm"),
+    ("cutting-edge, game changer", r"cutting[- ]edge|game[- ]chang\w+"), ("transformative", r"transformative"),
+    ("groundbreaking, unprecedented", r"ground-?breaking|unprecedented"), ("pivotal", r"pivotal"),
+    ("vital", r"vital(?:ly)?"), ("profound", r"profound\w*"), ("noteworthy", r"noteworthy"), ("exciting", r"exciting"),
+    ("underscore", r"underscor(?:es|ed|ing)"), ("showcase", r"showcas\w+"), ("elevate", r"elevat(?:e|es|ing)"),
+    ("unlock", r"unlock\w*"), ("underpin", r"underpin\w*"), ("enduring", r"enduring"), ("holistic", r"holistic\w*"),
+    ("multifaceted, nuanced", r"multifaceted|nuance\w*"), ("plethora, myriad", r"plethora|myriad"),
+    ("ever-evolving", r"ever-(?:evolving|growing|changing|increasing|expanding)"),
+    ("cornerstone, milestone", r"cornerstones?|milestones?"),
+    ("paradigm shift, new era", r"paradigm shift|new (?:era|avenues?)"),
+    ("shed light, bridge the gap", r"shed\w* (?:new |some )?light|bridg\w+ (?:the|this|a) gap"),
+    ("at its core, what matters", r"at (?:its|their) (?:core|heart)|what (?:really |truly )?matters"),
+    ("takeaway", r"take-?aways?"),
+    ("could potentially", r"(?:could|may|might) (?:potentially|possibly|perhaps|arguably)"),
+    ("it is not X, it is Y", r"it(?: is|'s) not[^.;]*[.;,] (?:it(?: is|'s)|but)"),
+    ("pave the way, open the door", r"pav\w+ the way|open\w* the door"),
+    ("play a role", r"play\w* an? (?:[\w-]+ )?role"),
+    ("not only X but Y", r"not (?:only|just|merely)\b[^.]{0,120}\bbut"),
+    ("serve as, stand as", r"(?:serv|stand)(?:s|e|es|ing)? as"),
+    ("..., underscoring that", r"(?<=, )(?:thus |thereby )?(?:highlight|underscor|reflect|showcas|demonstrat|"
+                               r"emphasi[sz]|illustrat|suggest|indicat)ing"),
+    ("a, b and c", r"[\w-]+, [\w-]+,? and [\w-]+"),
+    ("important to note", r"(?:important|interesting) to note|worth (?:noting|mentioning)"),
+    ("demonstrate the effectiveness", r"(?:demonstrat|show|highlight|validat)\w* the (?:effectiveness|efficacy|"
+                                      r"potential|importance|superiority)"),
+    ("a wide range of", r"a (?:wide|broad|vast|rich) (?:range|variety|array|spectrum) of"),
+    ("overall, ultimately", r"(?:in conclusion|in summary|overall|ultimately)(?=,)"),
+    ("robust", r"robust(?:ly|ness)?"), ("leverage", r"leverag\w+"), ("utilize", r"utili[sz]\w+"),
+    ("facilitate", r"facilitat\w+"), ("crucial", r"crucial\w*"), ("critical", r"critical(?:ly)?"),
+    ("essential", r"essential(?:ly)?"), ("highlight", r"highlight\w*"), ("comprehensive", r"comprehensive\w*"),
+    ("notable, remarkable", r"notabl[ey]|remarkabl[ey]"), ("novel", r"novel"), ("insights", r"insights?"),
+    ("promising, valuable", r"promising|valuable"), ("enhance", r"enhanc\w+"), ("ensure", r"ensur\w+"),
+    ("significantly, effectively", r"significantly|effectively"), ("state-of-the-art", r"state[- ]of[- ]the[- ]art"),
+    ("additionally", r"additionally"), ("furthermore, moreover", r"furthermore|moreover"),
+    ("simply, just, actually", r"simply|just|actually"))}
 
 MERGE = "join it to the fact it explains, with to, since, which or so that"
 MEASURES = [
@@ -303,6 +343,19 @@ def overused(rates, total, ranges):
     return more, fewer
 
 
+def phrase_uses(blocks):
+    """Sentences that hold each stock phrase, once per use, and the number of words in all of them."""
+    sentences = [s for b in blocks for s in b.sentences]
+    uses = {k: [s for s in sentences for _ in p.finditer(s.text)] for k, p in PHRASES.items()}
+    return uses, sum(len(s.words) for s in sentences)
+
+
+def stock(uses, total, ranges):
+    """Phrases above the papers' range; one that papers do use counts from its third use."""
+    return [k for k in PHRASES
+            if 1000.0 * len(uses[k]) > ranges[k][2] * total and (not ranges[k][2] or len(uses[k]) > 2)]
+
+
 def chunks(blocks, size):
     """Consecutive groups of paragraphs with at least `size` sentences each."""
     group, out = [], []
@@ -364,9 +417,13 @@ def learn(folder):
         flags = [len(outside(r, ranges)) for r in rows]
         profile["ranges"][str(size)], profile["flags"][str(size)] = ranges, int(percentile(flags, 0.95))
         profile["documents"] = sorted(set(profile["documents"]) | {n for n, part in values.items() if part})
-    rows = [habits(blocks) for blocks in documents.values() if sum(len(b.sentences) for b in blocks) >= SIZES[-1]]
+    long = [blocks for blocks in documents.values() if sum(len(b.sentences) for b in blocks) >= SIZES[-1]]
+    rows = [habits(blocks) for blocks in long]
     profile["words"] = {w: spread([r[w] for r, _ in rows]) for w in HABITS}
     profile["word_flags"] = int(percentile([sum(map(len, overused(r, n, profile["words"]))) for r, n in rows], 0.95))
+    rows = [phrase_uses(blocks) for blocks in long]
+    profile["phrases"] = {k: spread([1000.0 * len(uses[k]) / n for uses, n in rows]) for k in PHRASES}
+    profile["phrase_flags"] = int(percentile([len(stock(uses, n, profile["phrases"])) for uses, n in rows], 0.95))
     return profile
 
 
@@ -431,11 +488,32 @@ def report_words(blocks, profile):
     return len(more) + len(fewer) <= profile["word_flags"]
 
 
+def report_phrases(texts, profile, limit):
+    """Print the stock phrases that [(path, blocks)] use more than papers do; True if they are no more than usual."""
+    if "phrases" not in profile:
+        print("stock phrases: not checked, the profile has none; make it again with --learn")
+        return True
+    ranges = profile["phrases"]
+    uses, total = phrase_uses([b for _, blocks in texts for b in blocks])
+    where = {id(s): (path, s.line) for path, blocks in texts for b in blocks for s in b.sentences}
+    over = stock(uses, total, ranges)
+    print(f"stock phrases over all files: {len(over)} above the papers' range "
+          f"(95% of papers have {profile['phrase_flags']} or fewer)")
+    for k in over:
+        spots, lines = list(dict.fromkeys(where[id(s)] for s in uses[k])), {}
+        for path, line in spots[:limit]:
+            lines.setdefault(path, []).append(str(line))
+        print(f"  {k}: {len(uses[k])}, papers of this length at most {ranges[k][2] * total / 1000:.1f}: "
+              + "; ".join(f"{path}:{', '.join(at)}" for path, at in lines.items())
+              + (f" and {len(spots) - limit} more" if len(spots) > limit else ""))
+    return len(over) <= profile["phrase_flags"]
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("files", nargs="*", help=".tex, .md or .txt")
     a.add_argument("--profile", default=str(Path(__file__).with_name("papers.json")), help="ranges to compare with")
-    a.add_argument("--places", type=int, default=30, help="how many places to list per file")
+    a.add_argument("--places", type=int, default=30, help="how many places to list per file and per phrase")
     a.add_argument("--learn", metavar="FOLDER", help="make a profile from texts written by people")
     a.add_argument("--out", help="where --learn writes the profile")
     args = a.parse_args(argv)
@@ -448,10 +526,12 @@ def main(argv=None):
         return 0
     profile = json.loads(Path(args.profile).read_text(encoding="utf-8"))
     good = [report(f, profile, args.places) for f in args.files]
-    blocks = [b for f in args.files for b in running_text(f)]
+    texts = [(f, running_text(f)) for f in args.files]
+    blocks = [b for _, part in texts for b in part]
     if not blocks:
         raise SystemExit("no running text found")
     good.append(report_words(blocks, profile))
+    good.append(report_phrases(texts, profile, args.places))
     return 0 if all(good) else 1
 
 

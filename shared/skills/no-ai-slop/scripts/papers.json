@@ -1092,5 +1092,333 @@
    0.65
   ]
  },
- "word_flags": 16
+ "word_flags": 16,
+ "phrases": {
+  "delve": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "foster": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "empower": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "streamline": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "harness": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "seamless": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "intricate": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "meticulous": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "paramount": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "tapestry, testament, realm": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "cutting-edge, game changer": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "transformative": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "groundbreaking, unprecedented": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "pivotal": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "vital": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "profound": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "noteworthy": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "exciting": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "underscore": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "showcase": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "elevate": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "unlock": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "underpin": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "enduring": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "holistic": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "multifaceted, nuanced": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "plethora, myriad": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "ever-evolving": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "cornerstone, milestone": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "paradigm shift, new era": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "shed light, bridge the gap": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "at its core, what matters": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "takeaway": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "could potentially": [
+   0.0,
+   0.0,
+   0.05
+  ],
+  "it is not X, it is Y": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "pave the way, open the door": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "play a role": [
+   0.0,
+   0.0,
+   0.22
+  ],
+  "not only X but Y": [
+   0.0,
+   0.0,
+   0.45
+  ],
+  "serve as, stand as": [
+   0.0,
+   0.0,
+   0.45
+  ],
+  "..., underscoring that": [
+   0.0,
+   0.0,
+   0.28
+  ],
+  "a, b and c": [
+   0.25,
+   1.12,
+   2.79
+  ],
+  "important to note": [
+   0.0,
+   0.0,
+   0.26
+  ],
+  "demonstrate the effectiveness": [
+   0.0,
+   0.0,
+   0.35
+  ],
+  "a wide range of": [
+   0.0,
+   0.0,
+   0.33
+  ],
+  "overall, ultimately": [
+   0.0,
+   0.0,
+   0.36
+  ],
+  "robust": [
+   0.0,
+   0.22,
+   1.78
+  ],
+  "leverage": [
+   0.0,
+   0.0,
+   0.79
+  ],
+  "utilize": [
+   0.0,
+   0.0,
+   1.03
+  ],
+  "facilitate": [
+   0.0,
+   0.0,
+   0.29
+  ],
+  "crucial": [
+   0.0,
+   0.0,
+   0.45
+  ],
+  "critical": [
+   0.0,
+   0.0,
+   0.49
+  ],
+  "essential": [
+   0.0,
+   0.0,
+   0.56
+  ],
+  "highlight": [
+   0.0,
+   0.0,
+   0.42
+  ],
+  "comprehensive": [
+   0.0,
+   0.0,
+   0.2
+  ],
+  "notable, remarkable": [
+   0.0,
+   0.0,
+   0.31
+  ],
+  "novel": [
+   0.0,
+   0.0,
+   1.06
+  ],
+  "insights": [
+   0.0,
+   0.0,
+   0.47
+  ],
+  "promising, valuable": [
+   0.0,
+   0.0,
+   0.5
+  ],
+  "enhance": [
+   0.0,
+   0.0,
+   0.33
+  ],
+  "ensure": [
+   0.0,
+   0.0,
+   1.4
+  ],
+  "significantly, effectively": [
+   0.0,
+   0.26,
+   1.12
+  ],
+  "state-of-the-art": [
+   0.0,
+   0.0,
+   1.15
+  ],
+  "additionally": [
+   0.0,
+   0.0,
+   0.99
+  ],
+  "furthermore, moreover": [
+   0.0,
+   0.32,
+   1.61
+  ],
+  "simply, just, actually": [
+   0.0,
+   0.26,
+   1.26
+  ]
+ },
+ "phrase_flags": 4
 }
