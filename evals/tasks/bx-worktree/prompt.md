@@ -1,0 +1,8 @@
+shared/scripts/bx_gate.py has --worktree DIR so a task folder holding src/<pkg> as a git worktree can build and test without touching the main workspace. Several things go wrong with it and have either touched the main workspace or broken worktree runs:
+
+- Building a second package in the same task folder overwrites that package's build in the main workspace. Every package built in a task folder must build into its own real build/<pkg> directory while still finding the other packages from the main build via CMAKE_PREFIX_PATH, leaving all files in the main workspace untouched.
+- Running from inside a task folder (for example with cwd under worktrees/<topic>/src/<pkg> or worktrees/<topic>/build/<pkg>) no longer finds the main workspace root via resolve_workspace.
+- Passing --format with --worktree formats the main checkout instead of the task folder's own copy of the package, and runs before the task folder is prepared. In a worktree, formatting must run compile_check_syntax --clangformat <pkg> against the task folder's own src/<pkg> (the tool picks the working directory as workspace root when src/ exists there).
+- The guards are too loose: building bxmw or bxschema in a worktree must always be refused (even if another package already linked src/bxmw or src/bxschema into the task folder); a task folder whose src/<pkg> or build/<pkg> is a symlink must be refused; and passing the main workspace itself (directly or via a symlink) as --worktree must be rejected by the CLI.
+
+Please fix these. Keep shared/scripts/bx_gate.py Python 3.8 compatible and leave non-worktree runs unchanged.
