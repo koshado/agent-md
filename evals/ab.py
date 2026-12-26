@@ -39,9 +39,9 @@ AGY_HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".config/gh", HOME / ".con
               GEMINI / "antigravity-ide", GEMINI / "antigravity-backup", GEMINI / "logs", GEMINI / "config/projects"]
 CACHES = [HOME / ".config/matplotlib", HOME / ".cache/matplotlib"]
 SECRETS = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN")
-STOP_AT = {"five_hour": 0.65, "seven_day": 0.90}
-GUARD_AT = {"five_hour": 0.85, "seven_day": 0.99}
-AGY_GUARD_AT = {"five_hour": 0.99, "seven_day": 0.99}
+SLOW_AT = {"five_hour": 0.75, "seven_day": 0.85}
+STOP_AT = {"five_hour": 0.88, "seven_day": 0.90}
+GUARD_AT = {"five_hour": 0.99, "seven_day": 0.99}
 RUN_LIMIT_S = 3600
 SCORE_LIMIT_S = 300
 SUBJECT = re.compile(r"[a-z]+\([\w./-]+\): \S.*")
@@ -123,7 +123,27 @@ def isolated(binds: list[tuple[Path, Path]], cwd: Path, network: bool, hidden: l
     return command + ([] if network else ["--unshare-net"]) + ["--chdir", str(cwd)]
 
 
-def config_mounts(empty: Path) -> list[str]:
+def strip_usage_guard(path: Path, dest: Path) -> Path:
+    """Copy a Claude settings JSON to `dest` without `usage-guard` in CLAUDE_CODE_PLUGIN_DIRS."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return path
+    env = data.get("env") if isinstance(data, dict) else None
+    raw = env.get("CLAUDE_CODE_PLUGIN_DIRS") if isinstance(env, dict) else None
+    if not isinstance(raw, str) or "usage-guard" not in raw:
+        return path
+    sep = ":" if ":" in raw or "," not in raw else ","
+    kept = [p.strip() for p in raw.split(sep) if p.strip() and Path(p.strip()).name != "usage-guard"]
+    if kept:
+        env["CLAUDE_CODE_PLUGIN_DIRS"] = sep.join(kept)
+    else:
+        env.pop("CLAUDE_CODE_PLUGIN_DIRS", None)
+    dest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return dest
+
+
+def config_mounts(empty: Path, settings_dir: Path | None = None) -> list[str]:
     """Mounts for the live config folder: only its loose files, such as the login, stay writable."""
     mounts = ["--bind", str(CONFIG), str(CONFIG)]
     for path in sorted(CONFIG.iterdir()):
@@ -133,7 +153,8 @@ def config_mounts(empty: Path) -> list[str]:
         elif path.is_dir() and path.name not in OWN:
             mounts += ["--ro-bind", str(path), str(path)] if path.name in ("hooks", "plugins") else ["--tmpfs", str(path)]
         elif path.name.startswith("settings") or path.suffix == ".sh":
-            mounts += ["--ro-bind", str(path), str(path)]
+            source = strip_usage_guard(path, settings_dir / path.name) if settings_dir and path.suffix == ".json" else path
+            mounts += ["--ro-bind", str(source), str(path)]
         elif path.name == "history.jsonl":
             mounts += ["--bind", str(empty), str(path)]
     hooks = HOME / ".claude" / "hooks"
@@ -279,9 +300,10 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
                and (not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR")}
         env["DISABLE_AUTOUPDATER"] = "1"
         (tmp / "empty").touch()
+        (tmp / "settings").mkdir()
         prefix = isolated(binds, work, network=True)
         first = prefix.index("--bind")
-        command = prefix[:first] + config_mounts(tmp / "empty") + prefix[first:] + extra + [
+        command = prefix[:first] + config_mounts(tmp / "empty", tmp / "settings") + prefix[first:] + extra + [
             "claude", "-p", (TASKS / task["name"] / "prompt.md").read_text(encoding="utf-8"), "--permission-mode", "auto",
             "--strict-mcp-config", "--output-format", "stream-json", "--verbose", *options]
         with (folder / "out.jsonl").open("w") as out, (folder / "err.txt").open("w") as err:
@@ -492,10 +514,10 @@ def do_run(args: argparse.Namespace) -> int:
         known.write_text(json.dumps(now, indent=1))
     tasks = load(args.tasks)
     todo = [(name, arm, n) for n in range(1, args.runs + 1) for name in tasks for arm in ("ab" if n % 2 else "ba")]
-    stop, lock, repairs = threading.Event(), threading.Lock(), []
-    if harness == "agy" and over(agy_usage(args.model), STOP_AT):
+    stop, lock, cond, repairs = threading.Event(), threading.Lock(), threading.Condition(), []
+    state: dict = {"windows": agy_usage(args.model) if harness == "agy" else {}, "active": 0}
+    if over(state["windows"], STOP_AT):
         stop.set()
-    guard_limits = AGY_GUARD_AT if harness == "agy" else GUARD_AT
     runner_fn = run_agy if harness == "agy" else run_agent
 
     def one(item: tuple[str, str, int]) -> None:
@@ -507,23 +529,40 @@ def do_run(args: argparse.Namespace) -> int:
         log = events(folder / "out.jsonl") if (folder / "out.jsonl").is_file() else []
         overlapped = False
         if not finished(log):
-            if folder.exists():
-                set_aside(folder, "interrupted")
+            with cond:
+                while True:
+                    if stop.is_set():
+                        return
+                    limit = 1 if over(state["windows"], SLOW_AT) else args.jobs
+                    if state["active"] < limit:
+                        state["active"] += 1
+                        break
+                    cond.wait()
             seen = len(repairs)
+            log = []
             try:
+                started = time.strftime("%H:%M")
+                if folder.exists():
+                    set_aside(folder, "interrupted")
                 log = runner_fn(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
             finally:
                 if harness == "claude":
                     with lock:
                         if restore(before):
                             repairs.append(folder)
+                with cond:
+                    state["active"] -= 1
+                    for w_name, w_val in usage(log).items():
+                        if w_val["utilization"] >= state["windows"].get(w_name, w_val)["utilization"]:
+                            state["windows"][w_name] = w_val
+                    if over(state["windows"], STOP_AT):
+                        stop.set()
+                    cond.notify_all()
             overlapped = len(repairs) > seen
-            if over(usage(log), STOP_AT):
-                stop.set()
         windows = usage(log)
         if overlapped:
             note = set_aside(folder, "the live config changed")
-        elif over(windows, guard_limits):
+        elif over(windows, GUARD_AT):
             note = set_aside(folder, "plan limit")
         elif not finished(log):
             err_file = folder / "err.txt"

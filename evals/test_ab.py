@@ -124,8 +124,8 @@ class ReadingTests(unittest.TestCase):
     def test_highest_plan_use_counts(self):
         def event(share):
             return {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": share}}}}
-        windows = ab.usage([{"type": "system"}, event(0.2), event(0.8), event(0.1)])
-        self.assertEqual(windows["five_hour"]["utilization"], 0.8)
+        windows = ab.usage([{"type": "system"}, event(0.2), event(0.9), event(0.1)])
+        self.assertEqual(windows["five_hour"]["utilization"], 0.9)
         self.assertEqual(ab.over(windows, ab.STOP_AT), ["five_hour"])
         self.assertEqual(ab.over(windows, ab.GUARD_AT), [])
 
@@ -205,6 +205,19 @@ class LiveConfigTests(unittest.TestCase):
         self.assertEqual(here, {"hooks": "--ro-bind", "settings.json": "--ro-bind", "statusline.sh": "--ro-bind",
                                 "file-history": "--tmpfs"})
         self.assertEqual(mounts[mounts.index("/empty") + 1], str(self.config / "history.jsonl"))
+
+    def test_config_mounts_strips_usage_guard_into_ro_copy(self):
+        live = self.config / "settings.json"
+        original = '{"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/a/usage-guard, /b/other"}}\n'
+        live.write_text(original)
+        with tempfile.TemporaryDirectory() as d:
+            mounts = ab.config_mounts(Path("/empty"), Path(d))
+            idx = mounts.index(str(live))
+            self.assertEqual(mounts[idx - 2], "--ro-bind")
+            stripped = Path(mounts[idx - 1])
+            self.assertNotEqual(stripped, live)
+            self.assertEqual(ab.json.loads(stripped.read_text()), {"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/b/other"}})
+            self.assertEqual(live.read_text(), original)
 
 
 class StatisticsTests(unittest.TestCase):
@@ -358,6 +371,80 @@ class TaskTests(unittest.TestCase):
             plan = ab.make_plan(ab.argparse.Namespace(a="HEAD", b="HEAD", harness="agy", model="gemini-4-neon-medium", effort=None))
             self.assertEqual(plan["harness"], "agy")
             self.assertIn("Antigravity CLI", plan["tool"])
+
+    def test_strip_usage_guard_only_removes_usage_guard_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            only = root / "only.json"
+            only.write_text('{"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/a/usage-guard", "X": "1"}}\n')
+            out = ab.strip_usage_guard(only, root / "only.out.json")
+            self.assertEqual(ab.json.loads(out.read_text()), {"env": {"X": "1"}})
+
+            both = root / "both.json"
+            both.write_text('{"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/a/other:/b/usage-guard"}}\n')
+            out2 = ab.strip_usage_guard(both, root / "both.out.json")
+            self.assertEqual(ab.json.loads(out2.read_text()), {"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/a/other"}})
+
+            plain = root / "plain.json"
+            plain.write_text('{"env": {"X": "1"}}\n')
+            self.assertEqual(ab.strip_usage_guard(plain, root / "plain.out.json"), plain)
+
+    def test_do_run_tapers_to_one_job_above_slow_at_and_stops_at_stop_at(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tasks = root / "tasks"
+            write(tasks / "t/task.json", '{"repo": "r", "base": "a", "fix": "b", "old_tests": []}')
+            write(tasks / "t/hidden_test.py", "def test_x():\n    pass\n")
+            out = root / "out"
+            shares = [0.78, 0.70, 0.83, 0.90, 0.95, 0.98]
+            lock = ab.threading.Lock()
+            barrier = ab.threading.Barrier(2, timeout=2)
+            active = {"now": 0, "before_slow": 0, "after_slow": 0, "calls": 0}
+
+            def fake_agy(task, ref, folder, options):
+                folder.mkdir(parents=True, exist_ok=True)
+                with lock:
+                    idx = active["calls"]
+                    active["calls"] += 1
+                    active["now"] += 1
+                    if idx < 2:
+                        active["before_slow"] = max(active["before_slow"], active["now"])
+                    else:
+                        active["after_slow"] = max(active["after_slow"], active["now"])
+                if idx < 2:
+                    barrier.wait()
+                    if idx == 1:
+                        ab.time.sleep(0.04)
+                else:
+                    ab.time.sleep(0.04)
+                with lock:
+                    active["now"] -= 1
+                share = shares[min(idx, len(shares) - 1)]
+                log = [{"event": "result", "result": {"status": "SUCCESS", "duration_seconds": 60}},
+                       {"event": "quota", "windows": {"five_hour": {"utilization": share}}}]
+                write(folder / "out.jsonl", "\n".join(ab.json.dumps(e) for e in log) + "\n")
+                return log
+
+            def fake_measure(task, folder, log):
+                return {"solved": True, "hidden": 1.0, "passed": ["test_x"], "old_tests": True,
+                        "checks": {"merged and pushed": True}, "rules": 1.0, "lines": 1,
+                        "cost": 0.0, "output": 10, "minutes": 1.0}
+
+            for name, val in (("WS", root), ("TASKS", tasks), ("run_agy", fake_agy), ("measure", fake_measure),
+                              ("agy_usage", lambda model=None: {"five_hour": {"utilization": 0.50}}),
+                              ("make_plan", lambda a: {"a": "11111111", "b": "22222222", "options": [],
+                                                       "harness": "agy", "tool": "test"})):
+                self.addCleanup(setattr, ab, name, getattr(ab, name))
+                setattr(ab, name, val)
+
+            args = ab.argparse.Namespace(out=str(out), a="main", b="main", harness="agy", runs=3,
+                                         model="gemini-4-neon-medium", effort=None, tasks=["t"], jobs=2)
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = ab.do_run(args)
+            self.assertEqual(rc, 3)
+            self.assertEqual(active["before_slow"], 2)
+            self.assertEqual(active["after_slow"], 1)
+            self.assertEqual(active["calls"], 4)
 
 
 if __name__ == "__main__":
