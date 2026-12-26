@@ -1,8 +1,8 @@
 import type { Register, SessionRateLimit } from 'claude-code'
 
-const WINDOWS: Record<string, { name: string; stopAt: number }> = {
-  five_hour: { name: '5-hour', stopAt: 95 },
-  seven_day: { name: 'weekly', stopAt: 99 },
+const WINDOWS: Record<string, { name: string; noAgentsAt: number; stopAt: number }> = {
+  five_hour: { name: '5-hour', noAgentsAt: 85, stopAt: 90 },
+  seven_day: { name: 'weekly', noAgentsAt: 99, stopAt: 99 },
 }
 const HANDOVER_CALLS = 20
 const REPORT_TOOLS = ['SubagentHandback', 'SendMessage', 'StructuredOutput']
@@ -15,12 +15,12 @@ const NOT_THE_USER = [
 export const register: Register = on => {
   const stops = new Map<string, { calls: number; isResumed: boolean }>()
 
-  const reached = (limits: readonly SessionRateLimit[]) => {
+  const reached = (limits: readonly SessionRateLimit[], threshold: 'noAgentsAt' | 'stopAt') => {
     for (const limit of limits) {
       if (limit.percentUsed < (WINDOWS[limit.kind]?.stopAt ?? Infinity)) stops.delete(limit.kind)
     }
     return limits.find(
-      limit => limit.percentUsed >= (WINDOWS[limit.kind]?.stopAt ?? Infinity) && !stops.get(limit.kind)?.isResumed,
+      limit => limit.percentUsed >= (WINDOWS[limit.kind]?.[threshold] ?? Infinity) && !stops.get(limit.kind)?.isResumed,
     )
   }
   const describe = (limit: SessionRateLimit) =>
@@ -28,7 +28,7 @@ export const register: Register = on => {
     (limit.resetsAt ? ` (resets ${limit.resetsAt})` : '')
 
   on('tool.call', async ($, e, next) => {
-    const limit = reached((await $.session.usage()).rateLimits)
+    const limit = reached((await $.session.usage()).rateLimits, 'stopAt')
     if (!limit) return next(e)
 
     if (e.agentId !== undefined) {
@@ -64,8 +64,16 @@ export const register: Register = on => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const limit = reached((await $.session.usage()).rateLimits)
-    return limit ? { deny: `No new agents: ${describe(limit)}. Write the handover and stop.` } : next(e)
+    const { rateLimits } = await $.session.usage()
+    const stop = reached(rateLimits, 'stopAt')
+    if (stop) return { deny: `No new agents: ${describe(stop)}. Write the handover and stop.` }
+    const limit = reached(rateLimits, 'noAgentsAt')
+    if (!limit) return next(e)
+    return {
+      deny:
+        `No new agents: ${describe(limit)}. Let the agents that are already running finish, and do small work in the ` +
+        'main session.',
+    }
   })
 
   on('prompt.submit', async ($, e, next) => {
