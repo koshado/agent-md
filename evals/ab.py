@@ -134,7 +134,7 @@ def strip_usage_guard(path: Path, dest: Path) -> Path:
     if not isinstance(raw, str) or "usage-guard" not in raw:
         return path
     sep = ":" if ":" in raw or "," not in raw else ","
-    kept = [p for p in raw.split(sep) if p.strip() and Path(p.strip()).name != "usage-guard"]
+    kept = [p.strip() for p in raw.split(sep) if p.strip() and Path(p.strip()).name != "usage-guard"]
     if kept:
         env["CLAUDE_CODE_PLUGIN_DIRS"] = sep.join(kept)
     else:
@@ -538,10 +538,12 @@ def do_run(args: argparse.Namespace) -> int:
                         state["active"] += 1
                         break
                     cond.wait()
-            if folder.exists():
-                set_aside(folder, "interrupted")
             seen = len(repairs)
+            log = []
             try:
+                started = time.strftime("%H:%M")
+                if folder.exists():
+                    set_aside(folder, "interrupted")
                 log = runner_fn(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
             finally:
                 if harness == "claude":
@@ -550,7 +552,9 @@ def do_run(args: argparse.Namespace) -> int:
                             repairs.append(folder)
                 with cond:
                     state["active"] -= 1
-                    state["windows"].update(usage(log))
+                    for w_name, w_val in usage(log).items():
+                        if w_val["utilization"] >= state["windows"].get(w_name, w_val)["utilization"]:
+                            state["windows"][w_name] = w_val
                     if over(state["windows"], STOP_AT):
                         stop.set()
                     cond.notify_all()

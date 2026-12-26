@@ -206,6 +206,19 @@ class LiveConfigTests(unittest.TestCase):
                                 "file-history": "--tmpfs"})
         self.assertEqual(mounts[mounts.index("/empty") + 1], str(self.config / "history.jsonl"))
 
+    def test_config_mounts_strips_usage_guard_into_ro_copy(self):
+        live = self.config / "settings.json"
+        original = '{"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/a/usage-guard, /b/other"}}\n'
+        live.write_text(original)
+        with tempfile.TemporaryDirectory() as d:
+            mounts = ab.config_mounts(Path("/empty"), Path(d))
+            idx = mounts.index(str(live))
+            self.assertEqual(mounts[idx - 2], "--ro-bind")
+            stripped = Path(mounts[idx - 1])
+            self.assertNotEqual(stripped, live)
+            self.assertEqual(ab.json.loads(stripped.read_text()), {"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/b/other"}})
+            self.assertEqual(live.read_text(), original)
+
 
 class StatisticsTests(unittest.TestCase):
     def test_tasks_weigh_the_same(self):
@@ -383,9 +396,10 @@ class TaskTests(unittest.TestCase):
             write(tasks / "t/task.json", '{"repo": "r", "base": "a", "fix": "b", "old_tests": []}')
             write(tasks / "t/hidden_test.py", "def test_x():\n    pass\n")
             out = root / "out"
-            shares = [0.78, 0.83, 0.90, 0.95]
+            shares = [0.78, 0.70, 0.83, 0.90, 0.95, 0.98]
             lock = ab.threading.Lock()
-            active = {"now": 0, "after_slow": 0, "calls": 0}
+            barrier = ab.threading.Barrier(2, timeout=2)
+            active = {"now": 0, "before_slow": 0, "after_slow": 0, "calls": 0}
 
             def fake_agy(task, ref, folder, options):
                 folder.mkdir(parents=True, exist_ok=True)
@@ -393,9 +407,16 @@ class TaskTests(unittest.TestCase):
                     idx = active["calls"]
                     active["calls"] += 1
                     active["now"] += 1
-                    if idx >= 1:
+                    if idx < 2:
+                        active["before_slow"] = max(active["before_slow"], active["now"])
+                    else:
                         active["after_slow"] = max(active["after_slow"], active["now"])
-                ab.time.sleep(0.05)
+                if idx < 2:
+                    barrier.wait()
+                    if idx == 1:
+                        ab.time.sleep(0.04)
+                else:
+                    ab.time.sleep(0.04)
                 with lock:
                     active["now"] -= 1
                 share = shares[min(idx, len(shares) - 1)]
@@ -410,19 +431,20 @@ class TaskTests(unittest.TestCase):
                         "cost": 0.0, "output": 10, "minutes": 1.0}
 
             for name, val in (("WS", root), ("TASKS", tasks), ("run_agy", fake_agy), ("measure", fake_measure),
-                              ("agy_usage", lambda model=None: {"five_hour": {"utilization": 0.78}}),
+                              ("agy_usage", lambda model=None: {"five_hour": {"utilization": 0.50}}),
                               ("make_plan", lambda a: {"a": "11111111", "b": "22222222", "options": [],
                                                        "harness": "agy", "tool": "test"})):
                 self.addCleanup(setattr, ab, name, getattr(ab, name))
                 setattr(ab, name, val)
 
-            args = ab.argparse.Namespace(out=str(out), a="main", b="main", harness="agy", runs=2,
+            args = ab.argparse.Namespace(out=str(out), a="main", b="main", harness="agy", runs=3,
                                          model="gemini-4-neon-medium", effort=None, tasks=["t"], jobs=2)
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = ab.do_run(args)
             self.assertEqual(rc, 3)
+            self.assertEqual(active["before_slow"], 2)
             self.assertEqual(active["after_slow"], 1)
-            self.assertEqual(active["calls"], 3)
+            self.assertEqual(active["calls"], 4)
 
 
 if __name__ == "__main__":
