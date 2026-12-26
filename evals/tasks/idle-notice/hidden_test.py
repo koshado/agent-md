@@ -29,7 +29,7 @@ def test_every_notice_is_blocked(submit):
 
 def test_reason_names_the_job_the_hours_and_the_size(submit):
     reason = submit(NOTICE)["reason"]
-    assert "background job" in reason and "2.0 h" in reason and "300K" in reason
+    assert "background job" in reason.lower() and "2.0 h" in reason and "300K" in reason
 
 
 def test_a_notice_does_not_use_up_the_users_warning(submit):

@@ -57,11 +57,12 @@ bugs that a review caught at the time.
    doesn't help, drop them all, otherwise take them out one by one to see which mattered.
 2. `python3 evals/ab.py run <ws>/data/agent-md-evals/<name> --b <branch>` compares it with `main`. It stops starting runs at
    75% of the 5-hour limit or 90% of the weekly one. The same command carries on later.
-3. Read `report.md` in that folder. "Chance stays under" is the difference that two equal versions reach by luck, so a
-   smaller one shows nothing. Compare cost and time only when the hidden tests come out equal.
+3. Read `report.md` in that folder. Decide on "hidden tests passed": with seven measures, one of them often looks different
+   by luck. The difference has to be larger than "chance stays under", which two equal versions reach by luck 1 time in 20.
+   Compare cost and time only when the hidden tests come out equal.
 
-- The runs can't see the real repos, `~/.ssh` or old sessions, and they push to a throwaway remote. `~/.claude/settings.json`
-  is not part of a version: both sides use the live one.
+- The runs can't see the real repos, `~/.ssh` or old sessions of either account, and they push to a throwaway remote.
+  `~/.claude/settings.json` is not part of a version: both sides use the live one.
 - A new task is a folder in `evals/tasks/` with `task.json`, `prompt.md` and `hidden_test.py`. `python3 evals/ab.py check` must
   show that its hidden tests fail on the old code and pass on the real fix. A task that every version solves tells nothing.
 - It doesn't judge writing. For that, read pairs of texts without knowing which version wrote which.

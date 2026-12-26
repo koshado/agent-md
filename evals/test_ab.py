@@ -1,3 +1,5 @@
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -28,6 +30,7 @@ class RunFolderTests(unittest.TestCase):
         write(self.work / "tests/test_a.py", "assert True\n")
         self.commit("chore(repo): import")
         ab.git(self.work, "tag", "start")
+        write(self.work / ".git/info/exclude", "__pycache__/\n")
         ab.git(self.work, "push", "-q", "origin", "main")
 
     def commit(self, message):
@@ -77,6 +80,16 @@ class RunFolderTests(unittest.TestCase):
         final, landed, _ = self.finish()
         self.assertEqual((landed, (final / "a.py").read_text()), (False, "x = 4\n"))
 
+    def test_work_left_in_a_worktree_is_scored(self):
+        tree = self.folder / "worktrees/t/src/repo"
+        ab.git(self.work, "worktree", "add", "-qb", "fix/a", str(tree))
+        write(tree / "a.py", "x = 5\n")
+        (tree / "tests/test_a.py").unlink()
+        final, landed, (_, lines) = self.finish()
+        self.assertEqual((landed, lines, (final / "a.py").read_text()), (False, 2, "x = 5\n"))
+        self.assertFalse((final / "tests/test_a.py").exists())
+        self.assertEqual(self.finish()[2][1], 2)
+
     def test_leftover_branch_or_change_is_not_landed(self):
         write(self.work / "a.py", "x = 2\n")
         self.commit("fix(a): count from two")
@@ -107,6 +120,40 @@ class ReadingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             write(Path(d) / "out", '{"type": "result"}\nnot json\n[1]\n{"type"')
             self.assertEqual(ab.events(Path(d) / "out"), [{"type": "result"}])
+
+
+class LiveConfigTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.config = Path(tmp.name)
+        self.addCleanup(setattr, ab, "CONFIG", ab.CONFIG)
+        ab.CONFIG = self.config
+
+    def test_replaced_or_deleted_links_are_put_back(self):
+        for name in ("CLAUDE.md", "other", "kept"):
+            (self.config / name).symlink_to("/target/" + name)
+        before = ab.links()
+        (self.config / "CLAUDE.md").unlink()
+        (self.config / "CLAUDE.md").write_text("changed")
+        (self.config / "other").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(ab.restore(before))
+        self.assertEqual(ab.links(), before)
+        self.assertEqual([p.read_text() for p in self.config.glob("CLAUDE.md.changed*")], ["changed"])
+        self.assertFalse(ab.restore(before))
+
+    def test_only_loose_files_stay_writable(self):
+        for name in ("hooks", "file-history", "projects"):
+            (self.config / name).mkdir()
+        for name in ("settings.json", "statusline.sh", ".credentials.json", "history.jsonl"):
+            (self.config / name).write_text("")
+        mounts = ab.config_mounts(Path("/empty"))
+        kinds = {mounts[i + 1]: mounts[i] for i in range(len(mounts)) if mounts[i] in ("--ro-bind", "--tmpfs")}
+        here = {Path(path).name: kind for path, kind in kinds.items() if str(self.config) in path}
+        self.assertEqual(here, {"hooks": "--ro-bind", "settings.json": "--ro-bind", "statusline.sh": "--ro-bind",
+                                "file-history": "--tmpfs"})
+        self.assertEqual(mounts[mounts.index("/empty") + 1], str(self.config / "history.jsonl"))
 
 
 class StatisticsTests(unittest.TestCase):

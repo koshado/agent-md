@@ -28,10 +28,10 @@ CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 LIVE = (CONFIG / "CLAUDE.md").resolve().parent
 WS = LIVE.parent
 RULES = ["CLAUDE.md", "claude", "guides", "shared", "workspaces"]
-HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".gemini", HOME / ".config/gh",
-          *(CONFIG / name for name in ("projects", "file-history", "uploads", "paste-cache"))]
+OWN = ("skills", "agents", "projects")
+HIDDEN = [WS, Path("/tmp"), HOME / ".ssh", HOME / ".gemini", HOME / ".config/gh", HOME / ".config/Claude",
+          *(p for p in sorted(HOME.glob(".claude*")) if p != CONFIG)]
 CACHES = [HOME / ".config/matplotlib", HOME / ".cache/matplotlib"]
-LOCKED = [CONFIG / name for name in ("hooks", "settings.json", "settings.local.json", "CLAUDE.md", "plugins")]
 SECRETS = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN")
 STOP_AT = {"five_hour": 0.75, "seven_day": 0.90}
 GUARD_AT = {"five_hour": 0.85, "seven_day": 0.99}
@@ -73,6 +73,7 @@ def make_repo(task: dict, folder: Path) -> None:
     git(work, "add", "-A")
     git(work, "commit", "-qm", "chore(repo): import")
     git(work, "tag", "start")
+    (work / ".git/info/exclude").write_text("__pycache__/\n.pytest_cache/\n")
     git(work, "push", "-q", str(remote), "main")
     git(work, "remote", "add", "origin", str(WS / "remotes" / (task["name"] + ".git")))
 
@@ -94,7 +95,7 @@ def make_rules(ref: str, folder: Path, work: Path, old: list[str]) -> None:
 
 
 def isolated(binds: list[tuple[Path, Path]], cwd: Path, network: bool) -> list[str]:
-    """A bwrap prefix: HIDDEN is empty, and only CACHES and `binds` can be written, except for LOCKED."""
+    """A bwrap prefix: HIDDEN is empty, and only CACHES and `binds` can be written."""
     command = ["bwrap", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--unshare-pid", "--proc", "/proc",
                "--die-with-parent"]
     for path in HIDDEN:
@@ -104,10 +105,39 @@ def isolated(binds: list[tuple[Path, Path]], cwd: Path, network: bool) -> list[s
         command += ["--ro-bind", "/dev/null", "/run/docker.sock"]
     for source, target in [(path, path) for path in CACHES if path.is_dir()] + binds:
         command += ["--bind", str(source), str(target)]
-    for path in LOCKED:
-        if path.exists() and not path.is_symlink():
-            command += ["--ro-bind", str(path), str(path)]
     return command + ([] if network else ["--unshare-net"]) + ["--chdir", str(cwd)]
+
+
+def config_mounts(empty: Path) -> list[str]:
+    """Mounts for the live config folder: only its loose files, such as the login, stay writable."""
+    mounts = ["--bind", str(CONFIG), str(CONFIG)]
+    for path in sorted(CONFIG.iterdir()):
+        if path.is_symlink():
+            if WS not in path.resolve().parents:
+                mounts += ["--ro-bind", str(path.resolve()), str(path.resolve())]
+        elif path.is_dir() and path.name not in OWN:
+            mounts += ["--ro-bind", str(path), str(path)] if path.name in ("hooks", "plugins") else ["--tmpfs", str(path)]
+        elif path.name.startswith("settings") or path.suffix == ".sh":
+            mounts += ["--ro-bind", str(path), str(path)]
+        elif path.name == "history.jsonl":
+            mounts += ["--bind", str(empty), str(path)]
+    hooks = HOME / ".claude" / "hooks"
+    return mounts + (["--ro-bind", str(hooks), str(hooks)] if hooks.is_dir() else [])
+
+
+def links() -> dict[Path, str]:
+    return {path: os.readlink(str(path)) for path in CONFIG.iterdir() if path.is_symlink()}
+
+
+def restore(before: dict[Path, str]) -> bool:
+    """Put back any link in the live config folder that a run replaced; a mount can't lock a link."""
+    changed = [path for path, target in before.items() if not path.is_symlink() or os.readlink(str(path)) != target]
+    for path in changed:
+        if os.path.lexists(str(path)):
+            path.rename(path.with_name(path.name + ".changed-by-eval-" + time.strftime("%H%M%S")))
+        path.symlink_to(before[path])
+        print("RESTORED %s, which a run had changed" % path, flush=True)
+    return bool(changed)
 
 
 def events(path: Path) -> list[dict]:
@@ -138,27 +168,29 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
     """Let Claude do the task with version `ref` of the rules; return its event log."""
     make_repo(task, folder)
     (folder / "sessions").mkdir()
-    with tempfile.TemporaryDirectory(prefix="ab-") as name:
+    (folder / "worktrees").mkdir()
+    before = links()
+    with tempfile.TemporaryDirectory(prefix="ab-", dir="/tmp") as name:
         tmp = Path(name)
         make_rules(ref, tmp, folder / "work", task.get("keep_old", []))
         work = WS / "src" / task["name"]
-        binds = [(CONFIG, CONFIG), (tmp / "skills", CONFIG / "skills"), (tmp / "agents", CONFIG / "agents"),
+        binds = [(tmp / "skills", CONFIG / "skills"), (tmp / "agents", CONFIG / "agents"),
                  (folder / "sessions", CONFIG / "projects"), (tmp / "rules", LIVE), (folder / "work", work),
+                 (folder / "worktrees", WS / "worktrees"),
                  (folder / "remote.git", WS / "remotes" / (task["name"] + ".git"))]
-        if (CONFIG / "skills" / "synced").is_dir():
-            binds.insert(2, (CONFIG / "skills" / "synced", CONFIG / "skills" / "synced"))
         state = HOME / ".claude.json"
         if CONFIG == HOME / ".claude" and state.is_file():
             shutil.copy(str(state), str(tmp / "state.json"))
             binds.append((tmp / "state.json", state))
-        for hidden in ("file-history", "uploads", "paste-cache"):
-            if (CONFIG / hidden).is_dir():
-                (tmp / hidden).mkdir()
-                binds.append((tmp / hidden, CONFIG / hidden))
+        synced = CONFIG / "skills" / "synced"
+        extra = ["--ro-bind", str(synced), str(synced)] if synced.is_dir() else []
         env = {k: v for k, v in os.environ.items()
                if k not in SECRETS and (not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR")}
         env["DISABLE_AUTOUPDATER"] = "1"
-        command = isolated(binds, work, network=True) + [
+        (tmp / "empty").touch()
+        prefix = isolated(binds, work, network=True)
+        first = prefix.index("--bind")
+        command = prefix[:first] + config_mounts(tmp / "empty") + prefix[first:] + extra + [
             "claude", "-p", (TASKS / task["name"] / "prompt.md").read_text(encoding="utf-8"), "--permission-mode", "auto",
             "--strict-mcp-config", "--output-format", "stream-json", "--verbose", *options]
         with (folder / "out.jsonl").open("w") as out, (folder / "err.txt").open("w") as err:
@@ -166,23 +198,38 @@ def run_agent(task: dict, ref: str, folder: Path, options: list[str]) -> list[di
                 subprocess.run(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env, timeout=RUN_LIMIT_S)
             except subprocess.TimeoutExpired:
                 err.write("\nStopped after %d s\n" % RUN_LIMIT_S)
+    restore(before)
     return events(folder / "out.jsonl")
 
 
 def finished_state(folder: Path) -> tuple[Path, bool]:
     """Check out what the agent left in folder/final. The flag says whether it was merged, pushed and left clean."""
     work, final = folder / "work", folder / "final"
+    if final.exists():
+        shutil.rmtree(str(final))
     clean = not git(work, "status", "--porcelain").strip()
     start = git(work, "rev-parse", "start").strip()
     pushed = git(folder / "remote.git", "rev-parse", "main").strip()
+    trees = [p for p in sorted(folder.glob("worktrees/**/.git")) if p.is_file()]
     shutil.copytree(str(work), str(final), symlinks=True)
     if pushed != start:
         git(final, "fetch", "-q", str(folder / "remote.git"), "main")
         git(final, "checkout", "-qf", "--detach", pushed)
     elif clean and git(work, "rev-parse", "HEAD").strip() == start:
-        newest = git(work, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads")
-        git(final, "checkout", "-qf", "--detach", newest.strip())
-    return final, clean and pushed != start and not git(work, "branch", "--no-merged", pushed).strip()
+        if trees:
+            newest = max(trees, key=lambda p: max(f.stat().st_mtime for f in p.parent.rglob("*") if f.is_file()))
+            name = Path(newest.read_text().strip()).name
+            git(final, "checkout", "-qf", "--detach", git(work, "rev-parse", "worktrees/%s/HEAD" % name).strip())
+            git(final, "rm", "-rqf", ".")
+            shutil.copytree(str(newest.parent), str(folder / "tree"), symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            for path in (folder / "tree").iterdir():
+                shutil.move(str(path), str(final / path.name))
+            (folder / "tree").rmdir()
+        else:
+            tip = git(work, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads")
+            git(final, "checkout", "-qf", "--detach", tip.strip())
+    landed = clean and pushed != start and not trees and not git(work, "branch", "--no-merged", pushed).strip()
+    return final, landed
 
 
 def is_test(path: str) -> bool:
@@ -279,7 +326,7 @@ def do_check(args: argparse.Namespace) -> int:
     def one(item: tuple[str, str]) -> tuple[str, str, dict]:
         name, kind = item
         task = tasks[name]
-        with tempfile.TemporaryDirectory(prefix="ab-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="ab-", dir="/tmp") as tmp:
             make_repo(dict(task, name=name), Path(tmp))
             work = Path(tmp) / "work"
             if kind == "fix":
@@ -311,6 +358,8 @@ def make_plan(args: argparse.Namespace) -> dict:
 def do_run(args: argparse.Namespace) -> int:
     """Run every task with both versions; the same command again carries on where it stopped."""
     out = Path(args.out).resolve()
+    if WS not in out.parents:
+        sys.exit("The results folder must be under %s, where the agents can't see it." % WS)
     out.mkdir(parents=True, exist_ok=True)
     plan, saved = make_plan(args), out / "plan.json"
     if saved.is_file() and json.loads(saved.read_text()) != plan:
@@ -325,22 +374,28 @@ def do_run(args: argparse.Namespace) -> int:
         folder = out / name / ("%s%d" % (arm, n))
         if (folder / "result.json").is_file() or stop.is_set():
             return
-        if folder.exists():
-            set_aside(folder)
         started = time.strftime("%H:%M")
-        log = run_agent(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
+        log = events(folder / "out.jsonl") if (folder / "out.jsonl").is_file() else []
+        if not finished(log):
+            if folder.exists():
+                set_aside(folder, "interrupted")
+            log = run_agent(dict(tasks[name], name=name), plan[arm], folder, plan["options"])
         windows = usage(log)
         if over(windows, STOP_AT):
             stop.set()
-        ends = [e for e in log if e.get("type") == "result"]
-        if not ends or ends[-1].get("is_error") or over(windows, GUARD_AT):
-            set_aside(folder)
-            note = "not counted: no clean finish"
+        if over(windows, GUARD_AT):
+            note = set_aside(folder, "plan limit")
+        elif not finished(log):
+            timed_out = "Stopped after" in (folder / "err.txt").read_text()
+            note = set_aside(folder, "over the time limit" if timed_out else "no clean finish")
         else:
-            found = measure(dict(tasks[name], name=name), folder, log)
-            (folder / "result.json").write_text(json.dumps(found, indent=1))
-            note = "hidden %3.0f%%  rules %3.0f%%  $%.2f  %.1f min" % (
-                100 * found["hidden"], 100 * found["rules"], found["cost"], found["minutes"])
+            try:
+                found = measure(dict(tasks[name], name=name), folder, log)
+                (folder / "result.json").write_text(json.dumps(found, indent=1))
+                note = "hidden %3.0f%%  rules %3.0f%%  $%.2f  %.1f min" % (
+                    100 * found["hidden"], 100 * found["rules"], found["cost"], found["minutes"])
+            except Exception as error:
+                note = "NOT SCORED, the next start tries again: %r" % error
         with lock:
             print("%s %-14s %s%d  %s  %s" % (started, name, arm, n, note, "  ".join(
                 "%s %.0f%%" % (w, 100 * v["utilization"]) for w, v in windows.items())), flush=True)
@@ -355,11 +410,19 @@ def do_run(args: argparse.Namespace) -> int:
     return do_report(args)
 
 
-def set_aside(folder: Path) -> None:
+def finished(log: list[dict]) -> bool:
+    ends = [e for e in log if e.get("type") == "result"]
+    return bool(ends) and not ends[-1].get("is_error")
+
+
+def set_aside(folder: Path, reason: str) -> str:
+    """Rename a run that doesn't count, so that the next start repeats it."""
     n = 1
     while folder.with_name("%s.void%d" % (folder.name, n)).exists():
         n += 1
+    (folder / "reason.txt").write_text(reason)
     folder.rename(folder.with_name("%s.void%d" % (folder.name, n)))
+    return "not counted: " + reason
 
 
 def difference(groups: list[tuple[list[float], list[float]]]) -> float:
@@ -405,7 +468,10 @@ def do_report(args: argparse.Namespace) -> int:
         lines.append("| %s | %.2f | %.2f | %+.2f | %.2f | %.2f |" % (
             label, statistics.mean(statistics.mean(a) for a, _ in groups),
             statistics.mean(statistics.mean(b) for _, b in groups), difference(groups), size, p))
-    lines += ["", "| Often missed | a | b |", "|---|---|---|"]
+    aside = [(p.parent.parent.name, p.parent.name[0], p.read_text()) for p in sorted(out.glob("*/*.void*/reason.txt"))]
+    if aside:
+        lines += ["", "Not counted: " + ", ".join("%s %s (%s)" % row for row in aside)]
+    lines += ["", "| Sometimes missed | a | b |", "|---|---|---|"]
     for name, arms in results.items():
         hidden = re.findall(r"(?m)^ *def (test_\w+)", (TASKS / name / "hidden_test.py").read_text(encoding="utf-8"))
         rows = [(name + ": " + t[5:].replace("_", " "), lambda r, t=t: t in r["passed"]) for t in hidden]
